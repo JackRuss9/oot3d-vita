@@ -16,7 +16,7 @@
 #include "../src/pica.h"
 #include "../src/render.h"
 #include <psp2/touch.h>
-extern "C" { unsigned int _newlib_heap_size_user = 100 * 1024 * 1024; unsigned int sceUserMainThreadStackSize = 4 * 1024 * 1024; }
+extern "C" { unsigned int _newlib_heap_size_user = 140 * 1024 * 1024; unsigned int sceUserMainThreadStackSize = 4 * 1024 * 1024; }
 #define DIR "ux0:data/oot3d"
 extern int gCodeBlock; extern u32 gPad, gCalls[64], gSwitches; extern s16 gPadX, gPadY; extern u64 gRead, gReadTime; extern const char* gSaves; extern bool gTouch; extern u16 gTouchX, gTouchY;
 static int gLog = -1; static bool gText = true; static char gLast[512];
@@ -67,7 +67,7 @@ int main() {
     scePowerSetArmClockFrequency(444); scePowerSetBusClockFrequency(222); scePowerSetGpuClockFrequency(222); scePowerSetGpuXbarClockFrequency(166);
     sceIoMkdir("ux0:data", 0777); sceIoMkdir(DIR, 0777); for (const char* n : {"/log.txt", "/out.txt", "/oot3d_log.txt", "/oot3d_out.txt"}) sceIoRemove((std::string(DIR) + n).c_str());
     psvDebugScreenInit(); gLog = sceIoOpen(DIR "/oot3d_log.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777); freopen(DIR "/oot3d_out.txt", "w", stdout); setvbuf(stdout, nullptr, _IONBF, 0);
-    say("ctr-vita, test 5: with picture, no sound.\n\n");
+    say("ctr-vita, test 6: with picture, no sound.\n\n");
     static std::string rom = find(); if (rom.empty()) { say("No game: put your own copy (.3ds or .cci, decrypted) in " DIR "\n"); hostEnd(1); }
     say("game: %s\n", rom.c_str()); gSaves = DIR "/saves";
     if (!memoryInit()) { say("no memory\n"); hostEnd(2); }

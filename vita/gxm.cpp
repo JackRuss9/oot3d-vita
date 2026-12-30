@@ -53,7 +53,8 @@ static int compilerThread(SceSize, void*) {
     for (;;) {
         sceKernelWaitSema(gJob.go, 1, nullptr); gJob.out = nullptr;
         if (!gJob.ready) { if (shark_init(nullptr) < 0 && shark_init("ur0:data/external/libshacccg.suprx") < 0) { say("libshacccg.suprx is missing in ur0:data\n"); hostStop(); } shark_install_log_cb(compilerSays); shark_set_warnings_level(SHARK_WARN_SILENT); gJob.ready = true; }
-        u32 size = 0; const SceGxmProgram* p = shark_compile_shader_extended(gJob.text.c_str(), &size, gJob.vertex ? SHARK_VERTEX_SHADER : SHARK_FRAGMENT_SHADER, SHARK_OPT_FAST, 1, 0, 1);
+        u32 size = (u32)gJob.text.size(); // (in: the text's; out: the program's.) Vertex programs: O3 breaks the compiler with long ones
+        const SceGxmProgram* p = shark_compile_shader_extended(gJob.text.c_str(), &size, gJob.vertex ? SHARK_VERTEX_SHADER : SHARK_FRAGMENT_SHADER, gJob.vertex ? SHARK_OPT_SAFE : SHARK_OPT_FAST, gJob.vertex ? 0 : 1, 0, 1);
         if (p && size) { gJob.out = (SceGxmProgram*)malloc(size); memcpy(gJob.out, p, size); gJob.text.assign((const char*)p, size); }
         shark_clear_output(); sceKernelSignalSema(gJob.done, 1);
     }
