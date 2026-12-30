@@ -55,3 +55,5 @@ u64 hostTicks(u64 atLeast);              // the time now; with a time of the pro
 void hostIdle(u64 until);                // no thread has anything to do before then
 [[noreturn]] void hostEnd(int why);
 void hostClear(void* p, u32 size);       // instructions were written
+void hostInput();                        // gPad and the rest are to be set
+void gpuTouched(const void* p, u32 size); // the program wrote there, for the GPU to read

@@ -9,7 +9,7 @@ static u64 hash(const void* p, size_t n, u64 h) { const u32* w = (const u32*)p; 
 struct Texture { u32 at, size, w, h, format, levels; int id; u64 hash; u32 seen, checked; };
 static std::unordered_map<u64, Texture> gTextures; static u32 gFrame = 1, gTouch = 1;
 struct Touched { u32 at, end, when; }; static std::vector<Touched> gTouched;
-void renderTouched(u32 pa, u32 size) { gTouch++; if (gTouched.size() > 256) gTouched.erase(gTouched.begin(), gTouched.begin() + 128), gTouched[0] = {0, ~0u, gTouch}; gTouched.push_back({pa, pa + size, gTouch}); }
+void renderTouched(u32 pa, u32 size) { gTouch++; if (gTouched.size() > 256) gTouched.erase(gTouched.begin(), gTouched.begin() + 128), gTouched[0] = {0, ~0u, gTouch}; if (!gTouched.empty() && gTouched.back().at <= pa && gTouched.back().end >= pa + size) { gTouched.back().when = gTouch; return; } gTouched.push_back({pa, pa + size, gTouch}); }
 static bool touchedSince(u32 at, u32 size, u32 when) { for (size_t i = gTouched.size(); i-- && gTouched[i].when > when;) if (gTouched[i].at < at + size && at < gTouched[i].end) return true; return false; }
 static const u8 kBits[16] = {32, 24, 16, 16, 16, 16, 16, 8, 8, 8, 4, 4, 4, 8, 0, 0};
 static inline u32 rgba(u32 r, u32 g, u32 b, u32 a) { return r | g << 8 | b << 16 | a << 24; }

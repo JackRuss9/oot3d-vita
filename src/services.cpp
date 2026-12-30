@@ -55,6 +55,7 @@ void servicesVblank() {
 }
 void servicesDspFrame() { if (gDspOn) { kernelSignal(gDspEvents[2][2]); } }
 void servicesHid() {
+    hostInput();
     u8* m = gHidMemory ? objectMemory(gHidMemory) : nullptr; if (!m) return;
     static u32 n; u32 i = n++ & 7; u32* e = (u32*)(m + 0x28 + i * 16); u32* p = (u32*)(m + 0x28 + ((i + 7) & 7) * 16);
     u32 b = gPad; if (gPadX > 40) b |= 1u << 28; if (gPadX < -40) b |= 1u << 29; if (gPadY > 40) b |= 1u << 30; if (gPadY < -40) b |= 1u << 31;
@@ -73,7 +74,8 @@ static void gsp(u32* c) {
     case 0x13: gGspEvent = kernelObject(c[3]); if (!gGspMemory) gGspMemory = newMemory("gsp", nullptr, 0x1000);
         done(c, 0x82, 0x2A07); c[2] = 0; c[3] = 0; c[4] = kernelHandle(gGspMemory); break;
     case 0x18: done(c, 0x240); memset(c + 2, 0, 32); break;
-    case 0x01: case 0x02: case 0x04: case 0x08: case 0x09: case 0x0B: case 0x16: case 0x17: case 0x19: case 0x1A: case 0x1E: done(c, 0x40); break;
+    case 0x08: gpuTouched((const void*)(uintptr_t)c[1], c[2]); done(c, 0x40); break;
+    case 0x01: case 0x02: case 0x04: case 0x09: case 0x0B: case 0x16: case 0x17: case 0x19: case 0x1A: case 0x1E: done(c, 0x40); break;
     default: unknown(GSP, c);
     }
 }

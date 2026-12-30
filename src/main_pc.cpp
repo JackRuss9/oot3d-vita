@@ -52,6 +52,8 @@ static void fault(int, siginfo_t* i, void* c) {
 }
 u64 hostTicks(u64 t) { return t; }
 void hostIdle(u64) {}
+void hostInput() {}
+void gpuTouched(const void*, u32) {}
 void hostEnd(int why) { fflush(stdout); _exit(why); }
 void hostClear(void* p, u32 n) { __builtin___clear_cache((char*)p, (char*)p + n); }
 int main(int n, char** v) {

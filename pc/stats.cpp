@@ -18,6 +18,7 @@ void rDraw(bool ix) {
     u32 t[24]; int k = 0; for (int b : {0xC0, 0xC8, 0xD0, 0xD8, 0xF0, 0xF8}) for (int i = 0; i < 5; i++) if (i != 3) t[k++] = r[b + i]; add("TEV %016llx", (unsigned long long)H(t, 96)); 
     add("alpha test %x", r[0x104] & 0x71); add("stencil %x", r[0x105] & 0x71); add("depth %x", r[0x107] & 0x1F71); add("color op %08x", r[0x100]); add("blend %08x", r[0x101]); add("logic %x", r[0x102]);
     add("cull %x", r[0x40] & 3); add("fb %x %x dim %x fmt %x %x", r[0x11D] * 8, r[0x11C] * 8, r[0x11E], r[0x117], r[0x116]); add("scissor %x", r[0x65] & 3); add("view %x %x at %x w %d", r[0x41], r[0x43], r[0x68], r[0x6D] & 1);
+    for (int l = 0; l < 12; l++) if (r[0x205 + 3 * l] >> 28) add("stride %d", r[0x205 + 3 * l] >> 16 & 255);
     add("fmt %08x %08x", r[0x201], r[0x202]); add("w-buffer %d", r[0x6D] & 1); add("outmap n%d %x %x %x %x %x %x %x", r[0x4F] & 7, r[0x50], r[0x51], r[0x52], r[0x53], r[0x54], r[0x55], r[0x56]); add("polyoffset %x %x", r[0x4D], r[0x4E]);
 }
 void rFill(const u32* c) { add("fill %x-%x = %x, %x-%x = %x, %x", c[1], c[3], c[2], c[4], c[6], c[5], c[7]); }

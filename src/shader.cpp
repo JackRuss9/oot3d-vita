@@ -19,7 +19,7 @@ struct Vs {
     }
     void set(u32 dest, u32 desc, const std::string& v, bool scalar = false) {
         char m[5]; mask(desc & 15, m); if (!m[0]) return; bool all = !strcmp(m, "xyzw"); int n = (int)strlen(m); char d[16]; snprintf(d, sizeof d, dest < 0x10 ? "o%u" : "r%u", dest & 15);
-        if (scalar) { if (n == 1) put(s, "%s.%s = %s;\n", d, m, v.c_str()); else put(s, "%s.%s = float%d(%s, %s%s%s%s%s);\n", d, m, n, ("t = " + v).c_str(), "t", n > 2 ? ", " : "", n > 2 ? "t" : "", n > 3 ? ", " : "", n > 3 ? "t" : ""); }
+        if (scalar) { if (n == 1) put(s, "%s.%s = %s;\n", d, m, v.c_str()); else put(s, "t = %s; %s.%s = float%d(t%s%s%s);\n", v.c_str(), d, m, n, ", t", n > 2 ? ", t" : "", n > 3 ? ", t" : ""); }
         else if (all) put(s, "%s = %s;\n", d, v.c_str()); else put(s, "%s.%s = (%s).%s;\n", d, m, v.c_str(), m);
     }
     std::string cond(u32 w) { bool x = w >> 25 & 1, y = w >> 24 & 1; std::string a = x ? "ccx" : "!ccx", b = y ? "ccy" : "!ccy"; switch (w >> 22 & 3) { case 0: return "(" + a + " || " + b + ")"; case 1: return "(" + a + " && " + b + ")"; case 2: return a; default: return b; } }
@@ -101,15 +101,15 @@ std::string vertexText(const Draw& d) {
 
 // The six combiners.
 static const char* one(std::string& s, u32 src, int stage) {
-    switch (src) { case 0: case 1: return "color"; case 2: return "float4(0.0, 0.0, 0.0, 0.0)"; case 3: return "t0"; case 4: return "t1"; case 5: return "t2"; case 13: return "buf"; case 14: { static char b[4][16]; static int i; i = (i + 1) & 3; snprintf(b[i], 16, "tev[%d]", stage); return b[i]; } case 15: return "last"; default: return "float4(0.0, 0.0, 0.0, 0.0)"; }
+    switch (src) { case 0: case 1: return "color"; case 2: return "low4(0.0, 0.0, 0.0, 0.0)"; case 3: return "t0"; case 4: return "t1"; case 5: return "t2"; case 13: return "buf"; case 14: { static char b[4][16]; static int i; i = (i + 1) & 3; snprintf(b[i], 16, "tev[%d]", stage); return b[i]; } case 15: return "last"; default: return "low4(0.0, 0.0, 0.0, 0.0)"; }
 }
 std::string fragmentText(const Draw& d) {
     const u32* r = gPica.r; std::string s, b; static const int at[6] = {0xC0, 0xC8, 0xD0, 0xD8, 0xF0, 0xF8};
     s = "SAMPLER(0, tex0)\nSAMPLER(1, tex1)\nSAMPLER(2, tex2)\nSAMPLER(3, fogs)\nUNIFORM_ARRAY(tev, 8)\nUNIFORM4(alpha)\nFRAGMENT_MAIN\n";
-    s += "float4 color = I_COLOR;\nfloat4 last = float4(0.0, 0.0, 0.0, 0.0);\nfloat4 buf = tev[6]; float4 next = buf;\nfloat3 A, B, C, R; float x, y, w, q;\n";
-    if (d.sampler[0].texture >= 0) s += "float4 t0 = TEXTURE(tex0, I_TC01.xy);\n"; else s += "float4 t0 = float4(0.0, 0.0, 0.0, 1.0);\n";
-    if (d.sampler[1].texture >= 0) s += "float4 t1 = TEXTURE(tex1, I_TC01.zw);\n"; else s += "float4 t1 = float4(0.0, 0.0, 0.0, 1.0);\n";
-    if (d.sampler[2].texture >= 0) s += (r[0x80] >> 13 & 1) ? "float4 t2 = TEXTURE(tex2, I_TC01.zw);\n" : "float4 t2 = TEXTURE(tex2, I_TC2Z.xy);\n"; else s += "float4 t2 = float4(0.0, 0.0, 0.0, 1.0);\n";
+    s += "low4 color = I_COLOR;\nlow4 last = low4(0.0, 0.0, 0.0, 0.0);\nlow4 buf = tev[6]; low4 next = buf;\nlow3 A, B, C, R; low x, y, w, q;\n";
+    if (d.sampler[0].texture >= 0) s += "low4 t0 = TEXTURE(tex0, I_TC01.xy);\n"; else s += "low4 t0 = low4(0.0, 0.0, 0.0, 1.0);\n";
+    if (d.sampler[1].texture >= 0) s += "low4 t1 = TEXTURE(tex1, I_TC01.zw);\n"; else s += "low4 t1 = low4(0.0, 0.0, 0.0, 1.0);\n";
+    if (d.sampler[2].texture >= 0) s += (r[0x80] >> 13 & 1) ? "low4 t2 = TEXTURE(tex2, I_TC01.zw);\n" : "low4 t2 = TEXTURE(tex2, I_TC2Z.xy);\n"; else s += "low4 t2 = low4(0.0, 0.0, 0.0, 1.0);\n";
     for (int i = 0; i < 6; i++) {
         const u32* e = r + at[i]; bool pass = (e[0] & 0xF000F) == 0xF000F && !(e[1] & 0x700F) && !(e[2] & 0xF000F) && !(e[4] & 0x30003);
         if (!pass) {
@@ -124,7 +124,7 @@ std::string fragmentText(const Draw& d) {
             put(s, "R = clamp(%s, 0.0, 1.0);\n", cf[cc < 10 ? cc : 0]);
             if (cc == 7) s += "q = R.x;\n"; else put(s, "q = clamp(%s, 0.0, 1.0);\n", af[ca < 10 ? ca : 0]);
             u32 sc = e[4] & 3, sa = e[4] >> 16 & 3; if (sc) put(s, "R = clamp(R * %d.0, 0.0, 1.0);\n", 1 << sc); if (sa) put(s, "q = clamp(q * %d.0, 0.0, 1.0);\n", 1 << sa);
-            s += "last = float4(R, q);\n";
+            s += "last = low4(R, q);\n";
         }
         s += "buf = next;\n";
         if (i < 4) { if (r[0xE0] >> (8 + i) & 1) s += "next.xyz = last.xyz;\n"; if (r[0xE0] >> (12 + i) & 1) s += "next.w = last.w;\n"; }
