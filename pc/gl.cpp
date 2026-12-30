@@ -33,7 +33,7 @@ void devDraw(const Draw& d) {
     glUseProgram(p); glBindFramebuffer(GL_FRAMEBUFFER, gFbo[d.target]); int w = W[d.target], h = Hh[d.target];
     glViewport((int)((1 - d.view[1] - d.view[3]) * w), (int)(d.view[0] * h), (int)(d.view[3] * w + .5f), (int)(d.view[2] * h + .5f));
     auto U = [&](const char* n) { return glGetUniformLocation(p, n); };
-    glUniform4fv(U("c"), 96, d.c[0]); glUniform4fv(U("f"), 12, d.fixed[0]); glUniform4f(U("depth"), d.depth[0], d.depth[1], 0, 0); glUniform4fv(U("tev"), 8, d.tev[0]); glUniform4f(U("alpha"), d.alphaRef, 0, 0, 0);
+    glUniform4fv(U("c"), 96, d.c[0]); glUniform4fv(U("f"), 12, d.fixed[0]); glUniform4f(U("depth"), d.depth[0], d.depth[1], 0, 0); glUniform4fv(U("tev"), 8, d.tev[0]); glUniform4f(U("alpha"), d.alphaRef, d.alphaOut, 0, 0);
     static GLuint vb, ib; if (!vb) { glGenBuffers(1, &vb); glGenBuffers(1, &ib); GLuint va; glGenVertexArrays(1, &va); glBindVertexArray(va); }
     std::vector<u8> all; size_t at[12]; for (int i = 0; i < d.streams; i++) { at[i] = all.size(); all.insert(all.end(), d.stream[i].at, d.stream[i].at + d.stream[i].size); while (all.size() & 15) all.push_back(0); }
     glBindBuffer(GL_ARRAY_BUFFER, vb); glBufferData(GL_ARRAY_BUFFER, all.size(), all.data(), GL_STREAM_DRAW);

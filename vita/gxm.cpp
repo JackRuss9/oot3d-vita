@@ -236,7 +236,7 @@ void devDraw(const Draw& d) {
     void* u; Program &V = v->second, &F = f->second;
     auto put = [&](const SceGxmProgramParameter* p, const float* x, u32 vecs) { if (p) sceGxmSetUniformDataF(u, p, 0, std::min<u32>(vecs, sceGxmProgramParameterGetArraySize(p)) * 4, x); };
     if (sceGxmReserveVertexDefaultUniformBuffer(gCtx, &u) == 0 && u) { put(V.u[0], d.c[0], 96); put(V.u[1], d.fixed[0], 12); float z[4] = {d.depth[0], d.depth[1], 0, 0}; put(V.u[2], z, 1); }
-    if (F.u[0] || F.u[1]) if (sceGxmReserveFragmentDefaultUniformBuffer(gCtx, &u) == 0 && u) { put(F.u[0], d.tev[0], 8); float z[4] = {d.alphaRef, 0, 0, 0}; put(F.u[1], z, 1); }
+    if (F.u[0] || F.u[1]) if (sceGxmReserveFragmentDefaultUniformBuffer(gCtx, &u) == 0 && u) { put(F.u[0], d.tev[0], 8); float z[4] = {d.alphaRef, d.alphaOut, 0, 0}; put(F.u[1], z, 1); }
     static const SceGxmTextureAddrMode kA[8] = {SCE_GXM_TEXTURE_ADDR_CLAMP, SCE_GXM_TEXTURE_ADDR_CLAMP, SCE_GXM_TEXTURE_ADDR_REPEAT, SCE_GXM_TEXTURE_ADDR_MIRROR, SCE_GXM_TEXTURE_ADDR_CLAMP, SCE_GXM_TEXTURE_ADDR_CLAMP, SCE_GXM_TEXTURE_ADDR_REPEAT, SCE_GXM_TEXTURE_ADDR_REPEAT};
     for (int i = 0; i < 3; i++) if (d.sampler[i].texture >= 0) {
         const Sampler& s = d.sampler[i]; Tex& x = gTex[s.texture]; if (!x.data) return; sceGxmTextureSetUAddrMode(&x.t, kA[s.wrapS]); sceGxmTextureSetVAddrMode(&x.t, kA[s.wrapT]);

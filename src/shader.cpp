@@ -132,6 +132,7 @@ std::string fragmentText(const u32* r, u32 flags) {
     }
     if (r[0x104] & 1) { static const char* f[8] = {"true", 0, "last.w != alpha.x", "last.w == alpha.x", "last.w >= alpha.x", "last.w > alpha.x", "last.w <= alpha.x", "last.w < alpha.x"}; const char* k = f[r[0x104] >> 4 & 7]; if (k) put(s, "if (%s) discard;\n", k); }
     if (flags & 8) s += "{ float z = clamp(I_TC2Z.z / I_TC2Z.w, 0.0, 1.0); float k = clamp(TEXTURE(fogs, float2((z * 128.0 + 0.5) / 129.0, 0.5)).x, 0.0, 1.0); last.xyz = tev[7].xyz * (1.0 - k) + last.xyz * k; }\n";
+    if (flags & 0x200) s += "last.w = alpha.y;\n";
     s += "O_FRAGMENT = last;\nFRAGMENT_END\n";
     return s;
 }

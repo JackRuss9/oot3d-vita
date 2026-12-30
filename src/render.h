@@ -11,14 +11,14 @@ struct Draw {
     const void* indices; bool wide; u32 count, vertices; int prim; // 0 triangles, 1 strip, 2 fan; indices nullptr: in order
     const float (*c)[4]; const float (*fixed)[4];
     float tev[8][4];                           // six constants, the buffer's, the fog's
-    float alphaRef, depth[2]; int fogTexture;
+    float alphaRef, alphaOut, depth[2]; int fogTexture;
     u8 cull, depthTest, depthWrite, colorMask, blend; u32 blendFunc; // the PICA's codes
     float blendColor[4];
     float view[4];                             // of the target: 0 to 1
 };
 // A shader's making: registers, and what is not in them. A line of text, for a list of those that a game uses.
 std::string vertexText(const u32* r, const Attribute* a, int n);
-std::string fragmentText(const u32* r, u32 flags); // 1, 2, 4: its textures, 8: fog, 0x2000: the third has the second's place
+std::string fragmentText(const u32* r, u32 flags); // 1, 2, 4: its textures, 8: fog, 0x2000: the third has the second's place, 0x200: the alpha that comes out is alpha.y
 struct Recipe { bool vertex; u64 key; u32 r[0x300]; Attribute attribute[12]; int attributes; u32 flags; };
 void vertexKey(Recipe& q); void fragmentKey(Recipe& q); // from r and the rest
 std::string recipeLine(const Recipe& q); bool recipeRead(const char* line, Recipe& q);

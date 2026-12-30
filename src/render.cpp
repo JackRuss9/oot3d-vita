@@ -143,12 +143,15 @@ void rDraw(bool indexed) {
     if ((r[0xE0] & 7) == 5) { if (p.fogDirty || gFog < 0) { float v[129]; for (int i = 0; i < 128; i++) { v[i] = (p.fog[i] >> 13 & 0x7FF) / 2047.f; s32 k = (s32)(p.fog[i] << 19) >> 19; v[i + 1] = v[i] + k / 2047.f; } gFog = devFog(gFog, v); p.fogDirty = false; } d.fogTexture = gFog; }
     d.cull = r[0x40] & 3; u32 z = r[0x107]; d.depthTest = z & 1 ? z >> 4 & 7 : 1; d.depthWrite = (z & 1) && (z >> 12 & 1) && r[0x115]; d.colorMask = z >> 8 & 15; if (!r[0x113]) d.colorMask = 0;
     d.blend = r[0x100] >> 8 & 1; d.blendFunc = r[0x101];
+    // a blend by a constant alpha: neither GXM nor GLES 2 has it, but the alpha of the colour can be that constant if nothing else needs it
+    u32 constant = 0; d.alphaOut = d.blendColor[3]; if (d.blend) { u32 b = d.blendFunc; bool some = false, own = false; for (int i = 16; i < 24; i += 4) { u32 k = b >> i & 15; if (k == 12 || k == 13) some = true; if (k == 6 || k == 7 || k == 14) own = true; }
+        if (some && !own) { constant = 0x200; for (int i = 16; i < 24; i += 4) { u32 k = b >> i & 15; if (k == 12 || k == 13) b = (b & ~(15u << i)) | (k - 6) << i; } d.blendFunc = b; } }
     u32 w = (r[0x11E] & 0x7FF), h = (r[0x11E] >> 12 & 0x3FF) + 1; d.target = h == 320 ? 1 : 0;
     float vw = picaF24(r[0x41]) * 2, vh = picaF24(r[0x43]) * 2; d.view[0] = (float)(r[0x68] & 0x3FF) / w; d.view[1] = (float)(r[0x68] >> 16 & 0x3FF) / h; d.view[2] = vw / w; d.view[3] = vh / h;
     d.c = p.vs.f; d.fixed = p.fixed;
     // which programs
     gVertex.attributes = d.attributes; memcpy(gVertex.attribute, d.attribute, sizeof d.attribute); for (u16 i : kVs) gVertex.r[i] = r[i]; vertexKey(gVertex); d.vsKey = gVertex.key;
-    for (u16 i : kFs) gFragment.r[i] = r[i]; gFragment.flags = (d.sampler[0].texture >= 0) | (d.sampler[1].texture >= 0) << 1 | (d.sampler[2].texture >= 0) << 2 | (r[0x80] & 0x2000) | (d.fogTexture >= 0) << 3; fragmentKey(gFragment); d.fsKey = gFragment.key;
+    for (u16 i : kFs) gFragment.r[i] = r[i]; gFragment.flags = (d.sampler[0].texture >= 0) | (d.sampler[1].texture >= 0) << 1 | (d.sampler[2].texture >= 0) << 2 | (r[0x80] & 0x2000) | (d.fogTexture >= 0) << 3 | constant; fragmentKey(gFragment); d.fsKey = gFragment.key;
     devDraw(d);
 }
 void rFill(const u32*) {}

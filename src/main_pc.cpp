@@ -36,14 +36,15 @@ static int gFrom = -1, gTo = -1, gEach = 420; static u8* gPlay; static int gWarp
 static u32& save(u32 o) { return *(u32*)place(0x587958 + o); }
 static void state(u32* r) { gPlay = (u8*)(uintptr_t)r[0]; }
 static void walk() {
-    if (gFrom < 0 || gFrame < 3400 || !gPlay) return; *(s16*)&save(0x44) = 0x140; *(s16*)&save(0x42) = 0x140; gScene = *(s16*)(gPlay + 0x104);
+    if (gFrom < 0 || gFrame < 3400 || !gPlay) return; *(s16*)&save(0x44) = 0x140; *(s16*)&save(0x42) = 0x140; if (getenv("ITEMS") && gFrame == 3500) { static const u8 k[16] = {0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 12, 13, 14, 15, 16, 17}; memcpy(place(0x587958) + strtoul(getenv("ITEMS"), 0, 16), k, 16); }
+    if (getenv("SAVE") && gFrame % 100 == 0) { printf("save"); for (int i = 0x60; i < 0x120; i++) printf(" %02x", place(0x587958)[i]); printf("\n"); fflush(stdout); } gScene = *(s16*)(gPlay + 0x104);
     if (gFrame % 100 == 0 && getenv("STATE")) { printf("%d: play %p scene %d next %d trigger %d type %d mode %x cs %x\n", gFrame, gPlay, gScene, *(s16*)(gPlay + 0x5C32), gPlay[0x5C2D], gPlay[0x5C76], save(0x14E4), save(8)); fflush(stdout); }
     static int stuck; stuck = gFrame > gWarpAt ? stuck + 1 : 0; if (stuck > 1500) { printf("LOST\n"); hostEnd(0); }
     if (gFrame < gWarpAt || *(s16*)(gPlay + 0x5C32) >= 0 || gPlay[0x5C2D]) return; static int step = gFrom; int age = ~step & 1, scene = step++ >> 1; // (twice the scene, and one when grown)
     const u8* t = place(0x543BB8); int e = -1; for (; scene * 2 <= gTo && e < 0;) { for (int i = 0; i < 1586 && e < 0; i++) if (t[i * 4] == scene && i % 4 == 0 && t[i * 4 + 8] == scene) e = i; for (int i = 0; i < 1586 && e < 0; i++) if (t[i * 4] == scene) e = i; if (e < 0) { age = 1; step = ++scene * 2 + 1; } }
     if (e < 0 || step - 1 > gTo) { printf("walked\n"); hostEnd(0); }
     printf("STEP %d: frame %d, to scene %d by %x, %s; was in %d\n", step - 1, gFrame, scene, e, age ? "child" : "grown", gScene); fflush(stdout);
-    gPlay[0x5C00] = age; save(8) = 0; *(u16*)&save(0xC) = (u16)(scene * 0x2800); *(s16*)(gPlay + 0x5C32) = e; gPlay[0x5C2D] = 20; gPlay[0x5C76] = *(u16*)(t + 4 * e + 2) & 0x7F; gWarpAt = gFrame + gEach;
+    gPlay[0x5C00] = age; save(8) = 0; *(u16*)&save(0xC) = (u16)(scene * 0x2800); *(s16*)(gPlay + 0x5C32) = e; gPlay[0x5C2D] = 20; gPlay[0x5C76] = *(u16*)(t + 4 * e + 2) & 0x7F; gWarpAt = gFrame + (getenv("EACH") ? atoi(getenv("EACH")) : gEach);
 }
 static void monkey() { // plays, always alike
     static u32 r = 1; if (!gMonkey || gFrame < 400) return; if (gFrame == 400) r = gMonkey;
@@ -51,7 +52,7 @@ static void monkey() { // plays, always alike
         gPad = k[q]; r = r * 1103515245 + 12345; int d = r >> 16 & 15; gPadX = d == 1 ? 150 : d == 2 ? -150 : 0; gPadY = d >= 3 && d < 9 ? 150 : d == 9 ? -150 : 0;
         r = r * 1103515245 + 12345; gTouch = (r >> 16 & 15) == 0; gTouchX = (r >> 20) % 320; gTouchY = (r >> 12) % 240; }
     if (gFrame % 12 == 6) { gPad = 0; gTouch = false; }
-    static const char* keys = getenv("KEYS"); if (keys) { gPad = 0; gPadX = gPadY = 0; gTouch = false; for (const char* q = keys; *q;) { char* e; u32 f = (u32)strtoul(q, &e, 10), b = *e == ':' ? (u32)strtoul(e + 1, &e, 16) : 0; if ((u32)gFrame >= f && (u32)gFrame < f + 6) { gPad = b & 0xFFFF; gPadY = b >> 16 & 1 ? 150 : b >> 17 & 1 ? -150 : 0; gPadX = b >> 18 & 1 ? 150 : b >> 19 & 1 ? -150 : 0; } q = *e == ',' ? e + 1 : e; if (*e && *e != ',') break; } } // KEYS=frame:buttons,...
+    static const char* keys = getenv("KEYS"); static int from = getenv("KEYSFROM") ? atoi(getenv("KEYSFROM")) : 0; if (keys && gFrame >= from) { gPad = 0; gPadX = gPadY = 0; gTouch = false; for (const char* q = keys; *q;) { char* e; u32 f = (u32)strtoul(q, &e, 10), b = *e == ':' ? (u32)strtoul(e + 1, &e, 16) : 0; if ((u32)gFrame >= f && (u32)gFrame < f + 6) { gPad = b & 0xFFFF; gPadY = b >> 16 & 1 ? 150 : b >> 17 & 1 ? -150 : 0; gPadX = b >> 18 & 1 ? 150 : b >> 19 & 1 ? -150 : 0; } q = *e == ',' ? e + 1 : e; if (*e && *e != ',') break; } } // KEYS=frame:buttons,...
     static int second = -1; if (second < 0) second = getenv("CSTICK") ? atoi(getenv("CSTICK")) : 0; if (second) gPadCX = (s16)second; // (the second stick held to one side)
 }
 void gpuSwap(int, const u32*) {}
@@ -81,6 +82,7 @@ static void fault(int, siginfo_t* i, void* c) {
     u32 f[11] = {}; f[10] = m.arm_sp; if (m.arm_sp) backtrace(f); fflush(stdout); _exit(9);
 }
 u64 hostTicks(u64 t) { return t; }
+u64 hostClock() { return 4007622840000ull + kernelTicks() / 268112; } // (always the same day: what is played is always alike)
 void hostIdle(u64) {}
 void hostWake() {}
 void hostHeard(int) {}

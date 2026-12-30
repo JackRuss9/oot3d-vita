@@ -42,6 +42,8 @@ sound chip's door, and `ir:rst` (the New 3DS's second stick, ZL and ZR).
 - On the PICA200 nothing multiplied by infinite is nothing. On other chips it is no number,
   and the draw disappears (the menus' cursor did, at depth 0). `1 / x` therefore stops at a very
   big number.
+- A blend by a constant alpha, which GXM does not have, is made by giving that alpha to the
+  colour.
 - Textures live in 77 MB of video memory. Those not used lately are given up when it is 80 % full.
 
 ## The sound (`src/dsp.cpp`, `vita/audio.cpp`)

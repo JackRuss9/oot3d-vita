@@ -28,8 +28,7 @@ that you dump yourself from your own cartridge.
 
 1. Install the VPK.
 2. Copy your game to `ux0:data/oot3d/` (any name, ending in `.3ds` or `.cci`).
-3. Optional: copy the mod's zip, as it was downloaded, to the same folder. It
-   is unpacked by itself at the next start.
+3. Optional: the mod for one screen. See [Using the mod](#using-the-mod).
 4. Start it. The **first start takes about six minutes**, because the
    graphics programs are compiled then, with a bar on the screen. It happens only
    once. START skips the wait, and the rest is compiled while you play, with some
@@ -50,6 +49,29 @@ There are two ways to play:
 - **Without the mod**: the lower screen is drawn in a corner, large, or
   hidden (right stick to the left or right), and touched on the Vita's screen.
 
+### Using the mod
+
+1. Download **SingleScreen 3.3.1** from
+   [its page on GameBanana](https://gamebanana.com/mods/695893).
+2. Copy the zip to `ux0:data/oot3d/`, next to the game, **without unpacking it**.
+3. Start the game. The first time it takes a little longer, because the files
+   that are needed are taken out of the zip into `ux0:data/oot3d/mod/`. After
+   that you can delete the zip.
+4. To check it, `ux0:data/oot3d/oot3d_log.txt` says
+   `single screen: yes, with the mod`.
+
+Then, in the game:
+
+- **Items on ZL and ZR**: open the Items screen, move the cursor to an item, and
+  touch the left (ZL) or right (ZR) half of the rear pad or of the screen.
+  The same touch uses the item while playing. X and Y work as always. If you
+  touch the rear pad by accident, change *ZL and ZR* in Settings.
+- **The mod's own options** (60 fps, camera, HUD, controls): *Mod Options*, in the
+  screen for saving. *60 FPS Interpolation* draws in-between frames. On a
+  Vita it stays near 60 in many places and falls in the heavier ones.
+- **HD text** comes with the mod.
+- **To play without it**, turn off *Single screen mod* in Settings and start again.
+
 ## Controls
 
 | Vita | Game |
@@ -59,7 +81,7 @@ There are two ways to play:
 | L, R | L, R |
 | START, SELECT, D-pad | the same |
 | Right stick | with the mod: C-stick (camera). Without it: changes the lower screen |
-| Front touch, left and right half | with the mod: ZL and ZR. Without it: the lower screen |
+| Rear touch or front touch, left and right half | with the mod: ZL and ZR. Without it, the front one touches the lower screen |
 | **D-pad right + Square** | Settings |
 
 ## Settings
@@ -69,26 +91,25 @@ Opened with **D-pad right + Square**, and kept in
 
 | Setting | Values | Default |
 | --- | --- | --- |
-| Language (next start) | Auto (the console's), English, French, German, Italian, Spanish | English |
+| Language (next start) | Auto (the console's), English, French, German, Italian, Spanish | Auto |
 | Lower screen (without the mod) | small, large, hidden | small |
 | Screen | 5:3, 16:9 | 16:9 |
 | Show FPS | off, on | off |
 | Single screen mod (next start) | off, on | on |
-| ZL and ZR | off, front touch, rear touch | front touch |
+| ZL and ZR (with the mod) | off, front touch, rear touch, front and rear | front and rear |
 
 Saved games are in `ux0:data/oot3d/saves/`.
 
 ## What has been tested
 
-- On a Vita: the opening and the first areas, with and without the mod for one
-  screen: picture, sound and speed.
+- On a Vita: the first areas, with and without the mod for one screen: picture,
+  sound, menus and speed (30 fps, and 40 to 60 with the mod's 60 fps option).
 - On a PC, with the same code under `qemu-arm`: every scene of the game was
   visited as a child and as an adult, with and without the mod, looking for
   crashes and missing graphics programs. (One visit as a child that the game never
   makes ends the program, in its original place too.)
 
-Known gaps: one kind of transparency (a blend with a constant) is approximated,
-and there is no 3D effect, gyroscope or StreetPass.
+Known gaps: there is no 3D effect, gyroscope or StreetPass.
 
 If something fails, the files that help are `oot3d_log.txt`, `oot3d_out.txt`
 and `oot3d_new_shaders.txt`, all in `ux0:data/oot3d/`.

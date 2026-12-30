@@ -57,6 +57,7 @@ void gpuVblank();
 void gspInterrupt(int id);
 
 // main_*.cpp: what is below
+u64 hostClock();                         // the date and hour of the place, in thousandths of a second since 1900
 u64 hostTicks(u64 atLeast);              // the time now; with a time of the program's own, what is given
 void hostIdle(u64 until);                // no thread has anything to do before then
 [[noreturn]] void hostEnd(int why);

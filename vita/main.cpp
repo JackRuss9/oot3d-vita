@@ -1,5 +1,6 @@
 // On the console.
 #include "../src/ctr.h"
+#include <psp2/rtc.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/kernel/sysmem.h>
@@ -27,6 +28,10 @@ void say(const char* f, ...) { char b[512]; va_list a; va_start(a, f); int n = v
     if (gLog >= 0) sceIoWrite(gLog, b, n); memcpy(gLast, b, sizeof b); if (gText) psvDebugScreenPrintf("%s", b); }
 static u64 now() { return sceKernelGetProcessTimeWide(); }
 static u64 gIdleUs; static SceUID gWake;
+u64 hostClock() {
+    SceDateTime d; if (sceRtcGetCurrentClockLocalTime(&d) < 0) return 0; int y = d.year, m = d.month; if (m < 3) { y--; m += 12; } // (days since 1 March of the year 0, then since 1900)
+    s64 days = 365ll * y + y / 4 - y / 100 + y / 400 + (153 * (m - 3) + 2) / 5 + d.day - 1 - 693901; return (u64)(((days * 24 + d.hour) * 60 + d.minute) * 60 + d.second) * 1000 + d.microsecond / 1000;
+}
 u64 hostTicks(u64) { return now() * 268111856ull / 1000000; }
 void hostIdle(u64 until) { u64 t = now(), u = until / 268111856 * 1000000 + until % 268111856 * 1000000 / 268111856 + 1; if (u > t) { SceUInt w = (SceUInt)(u - t); sceKernelWaitSema(gWake, 1, &w); gIdleUs += now() - t; } }
 void hostWake() { sceKernelSignalSema(gWake, 1); }
@@ -51,8 +56,9 @@ void hostInput() {
     u32 p = 0; for (auto& x : k) if (c.buttons & x.v) p |= x.p; gPad = p;
     auto stick = [](int v) { v -= 128; if (v > -24 && v < 24) return 0; v = (v > 0 ? v - 24 : v + 24) * 156 / 100; return v > 156 ? 156 : v < -156 ? -156 : v; }; gPadX = (s16)stick(c.lx); gPadY = (s16)-stick(c.ly);
     if (gModOn) { // the mod has the second stick for the camera and ZL and ZR for objects
-        gPadCX = (s16)stick(c.rx); gPadCY = (s16)-stick(c.ry); gTouch = false; int m = menuTriggers(); SceTouchData t; const int port = m == 2 ? SCE_TOUCH_PORT_BACK : SCE_TOUCH_PORT_FRONT;
-        if (m && sceTouchPeek(port, &t, 1) >= 0) for (u32 i = 0; i < t.reportNum; i++) gPad |= t.report[i].x < 960 ? 0x4000 : 0x8000;
+        gPadCX = (s16)stick(c.rx); gPadCY = (s16)-stick(c.ry); gTouch = false; int m = menuTriggers(); SceTouchData t; static int said;
+        for (int back = 0; back < 2; back++) if ((m >> back & 1) && sceTouchPeek(back ? SCE_TOUCH_PORT_BACK : SCE_TOUCH_PORT_FRONT, &t, 1) >= 0) for (u32 i = 0; i < t.reportNum; i++) {
+            int right = t.report[i].x >= 960, bit = 1 << (back * 2 + right); gPad |= right ? 0x8000 : 0x4000; if (!(said & bit)) { said |= bit; say("%s by the %s touch\n", right ? "ZR" : "ZL", back ? "rear" : "front"); } }
         return;
     }
     static int was; int side = c.rx > 220 ? 1 : c.rx < 36 ? -1 : 0; if (side && !was) menuSetLower((menuLower() + 3 + side) % 3); was = side;
@@ -103,7 +109,7 @@ int main() {
     scePowerSetArmClockFrequency(444); scePowerSetBusClockFrequency(222); scePowerSetGpuClockFrequency(222); scePowerSetGpuXbarClockFrequency(166);
     sceIoMkdir("ux0:data", 0777); sceIoMkdir(DIR, 0777); for (const char* n : {"/log.txt", "/out.txt", "/oot3d_log.txt", "/oot3d_out.txt"}) sceIoRemove((std::string(DIR) + n).c_str());
     psvDebugScreenInit(); gLog = sceIoOpen(DIR "/oot3d_log.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777); freopen(DIR "/oot3d_out.txt", "w", stdout); setvbuf(stdout, nullptr, _IONBF, 0);
-    say("ctr-vita, test 9: the cursor of the menus.\n\n");
+    say("ctr-vita, v0.10\n\n");
     static std::string rom = find(); if (rom.empty()) { say("No game: put your own copy (.3ds or .cci, decrypted) in " DIR "\n"); hostEnd(1); }
     say("game: %s\n", rom.c_str()); gSaves = DIR "/saves";
     if (!memoryInit()) { say("no memory\n"); hostEnd(2); }
