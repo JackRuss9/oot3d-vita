@@ -108,7 +108,7 @@ static void fs(u32* c) {
     case 0x808: { std::string p = path(c[4], c[5], c[10]); u64 n = (u64)c[8] << 32 | c[7]; std::string full = std::string(gSaves) + "/" + p; struct stat s;
         if (!stat(full.c_str(), &s)) { done(c, 0x40, 0xC82044B4); break; }
         FILE* f = fopen(full.c_str(), "wb"); if (f) { std::vector<u8> z(4096); for (u64 i = 0; i < n; i += 4096) fwrite(z.data(), 1, n - i < 4096 ? n - i : 4096, f); fclose(f); }
-        TRACE("fs: create %s %llu\n", p.c_str(), (unsigned long long)n); done(c, 0x40, f ? 0 : 0xD9604400); break; }
+        TRACE("fs: create %s %u\n", p.c_str(), (u32)n); done(c, 0x40, f ? 0 : 0xD9604400); break; }
     case 0x845: done(c, 0x140); c[2] = 0x80000; c[3] = 16; c[4] = 16; c[5] = 1; break; // GetFormatInfo
     case 0x84C: case 0x80F: done(c, 0x40); break;
     case 0x817: case 0x818: case 0x821: done(c, 0x80); c[2] = 1; break;
@@ -127,7 +127,7 @@ static void file(Obj* s, u32* c) {
     auto size = [&]() -> u64 { if (!x->write) return x->size; fseeko(x->f, 0, SEEK_END); return (u64)ftello(x->f); };
     switch (c[0] >> 16) {
     case 0x802: { u64 at = (u64)c[2] << 32 | c[1]; u32 n = c[3], d = c[4], p = c[5]; u64 z = size(); if (at >= z) n = 0; else if (at + n > z) n = (u32)(z - at);
-        u64 t0 = clockNow(); if (n && !x->write) n = romRead(x->rom, (void*)(uintptr_t)p, n, x->base + at); else if (n) { fseeko(x->f, x->base + at, SEEK_SET); n = (u32)fread((void*)(uintptr_t)p, 1, n, x->f); } gRead += n; gReadTime += clockNow() - t0; TRACE("file: read %llx %x\n", (unsigned long long)at, n);
+        u64 t0 = clockNow(); if (n && !x->write) n = romRead(x->rom, (void*)(uintptr_t)p, n, x->base + at); else if (n) { fseeko(x->f, x->base + at, SEEK_SET); n = (u32)fread((void*)(uintptr_t)p, 1, n, x->f); } gRead += n; gReadTime += clockNow() - t0; TRACE("file: read %x %x\n", (u32)at, n);
         done(c, 0x82); c[2] = n; c[3] = d; c[4] = p; break; }
     case 0x803: { u64 at = (u64)c[2] << 32 | c[1]; u32 n = c[3], d = c[5], p = c[6]; fseeko(x->f, at, SEEK_SET); n = (u32)fwrite((void*)(uintptr_t)p, 1, n, x->f); fflush(x->f); done(c, 0x82); c[2] = n; c[3] = d; c[4] = p; break; }
     case 0x804: { u64 z = size(); done(c, 0xC0); c[2] = (u32)z; c[3] = (u32)(z >> 32); break; }

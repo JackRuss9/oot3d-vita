@@ -63,7 +63,7 @@ bool programLoad(const char* rom) {
     fclose(f);
     if (c.empty() || ((x[0x0D] & 1) && !unpack(c))) { printf("the code does not unpack\n"); return false; }
     u32 text = *(u32*)(x + 0x10), textSize = *(u32*)(x + 0x18), bss = *(u32*)(x + 0x3C); gStackSize = *(u32*)(x + 0x1C);
-    if (text != 0x100000 || kData - kBase + *(u32*)(x + 0x38) + bss > kEnd - kBase || c.size() > kData - kBase + gData.size) { printf("the program does not fit: %zx + %x\n", c.size(), bss); return false; }
+    if (text != 0x100000 || kData - kBase + *(u32*)(x + 0x38) + bss > kEnd - kBase || c.size() > kData - kBase + gData.size) { printf("the program does not fit: %x + %x\n", (u32)c.size(), bss); return false; }
     memcpy(gProgram.at, c.data(), kData - kBase); memcpy(gData.at, c.data() + (kData - kBase), c.size() - (kData - kBase));
     if (!relocate()) return false;
     u32* code = (u32*)gProgram.at; u32* stub = (u32*)gStubs; int calls = 0, tls = 0, barriers = 0;
@@ -85,6 +85,6 @@ bool programLoad(const char* rom) {
     }
     hostClear(gProgram.at, gProgram.size); hostClear(gStubs, 0x7000);
     gEntry = (u32)(uintptr_t)gProgram.at;
-    printf("program: %zu bytes, %d calls, %d thread areas, %d barriers\n", c.size(), calls, tls, barriers);
+    printf("program: %u bytes, %d calls, %d thread areas, %d barriers\n", (u32)c.size(), calls, tls, barriers);
     return true;
 }

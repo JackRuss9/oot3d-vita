@@ -2,6 +2,7 @@
 // a time, as on the console's one core for programs, and the one in front changes only inside a call.
 #include "ctr.h"
 #include <cstdlib>
+#include <alloca.h>
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -16,7 +17,7 @@ struct Obj {
     int service = -1; void* data = nullptr;                                      // sessions
 };
 struct Thread : Obj {
-    u32 entry, arg, stack; int prio; u32* sp; u8* host; u32 hostTop;
+    u32 entry, arg, stack; int prio; u32* sp; u8* host; u32 hostTop; int place;
     bool ready = false, done = false; u64 order = 0;
     std::vector<Obj*> wait; bool all = false; u64 until = 0; bool timed = false; bool sleeping = false; u32 arbiter = 0;
     int index = -1; u32 result = 0; u8* tls;
@@ -105,11 +106,16 @@ static void block(Thread* t, s64 ns) {
     schedule(t);
 }
 extern "C" void ctrBegin(); // asm: a new thread comes here with entry, arg and stack in r4-r6
+// The system below ends a program that calls it with a stack that is not its thread's: these are all inside of it.
+static const int kStacks = 48; static const u32 kStackSize = 64 * 1024; static u8* gStacks; static std::vector<int> gFree;
 static Thread* newThread(u32 entry, u32 arg, u32 stack, int prio) {
     Thread* t = new Thread; t->kind = THREAD; t->entry = entry; t->arg = arg; t->stack = stack; t->prio = prio;
-    t->tls = gTls.at + 0x200 * gNextTls++; memset(t->tls, 0, 0x200);
+    int place = -1; // (one of a thread that is gone, or a new one)
+    if (!gFree.empty()) { place = gFree.back(); gFree.pop_back(); } else place = gNextTls++;
+    if (place >= kStacks) { printf("too many threads\n"); hostEnd(6); }
+    t->place = place; t->tls = gTls.at + 0x200 * place; memset(t->tls, 0, 0x200);
     gThreads.push_back(t); makeReady(t);
-    const u32 size = 64 * 1024; t->host = (u8*)malloc(size); t->hostTop = ((u32)(uintptr_t)t->host + size - 64) & ~15u;
+    const u32 size = kStackSize; t->host = gStacks + size * place; t->hostTop = ((u32)(uintptr_t)t->host + size - 64) & ~15u;
     u32* sp = (u32*)(uintptr_t)t->hostTop - 26; memset(sp, 0, 26 * 4); // d8-d15, r3-r11, lr
     sp[17] = entry; sp[18] = arg; sp[19] = stack; sp[25] = (u32)(uintptr_t)&ctrBegin; t->sp = sp;
     return t;
@@ -143,7 +149,7 @@ u32 ctrSvc(u32 n, u32* r) {
     case 0x08: { Thread* x = newThread(r[1], r[2], r[3], (int)r[0]); r[1] = kernelHandle(x); TRACE("thread: entry %08x arg %08x stack %08x priority %d\n", x->entry, x->arg, x->stack, x->prio); r[0] = 0; schedule(t); break; }
     case 0x09: t->done = true; t->ready = false;
         for (Obj* o : gHandles) if (o && o->kind == MUTEX && o->owner == t) { o->owner = nullptr; o->depth = 0; }
-        wake(); schedule(t); break;
+        gFree.push_back(t->place); gThreads.erase(std::find(gThreads.begin(), gThreads.end(), t)); wake(); schedule(t); break;
     case 0x0A: { s64 ns = (s64)((u64)r[1] << 32 | r[0]);
         if (ns == 0) { t->order = ++gOrder; schedule(t); } else { t->sleeping = true; block(t, ns); } r[0] = 0; break; }
     case 0x0B: { Obj* o = kernelObject(r[1]); r[0] = 0; r[1] = o && o->kind == THREAD ? ((Thread*)o)->prio : 0; break; }
@@ -211,6 +217,7 @@ u8* objectMemory(Obj* o) { return o->mem; }
 void kernelClear(Obj* o) { o->count = 0; }
 
 void kernelRun() {
+    gStacks = (u8*)(((uintptr_t)alloca(kStacks * kStackSize + 64) + 63) & ~63u);
     Thread* m = newThread(gEntry, 0, (u32)(uintptr_t)gStackTop, 0x30);
     gCurrent = m; enter(m); static u32* here; ctrSwitch(&here, m->sp);
 }

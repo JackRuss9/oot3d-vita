@@ -12,7 +12,7 @@
 #include <cstdlib>
 #include <string>
 #include "debugScreen.h"
-extern "C" { unsigned int _newlib_heap_size_user = 24 * 1024 * 1024; unsigned int sceUserMainThreadStackSize = 1024 * 1024; }
+extern "C" { unsigned int _newlib_heap_size_user = 24 * 1024 * 1024; unsigned int sceUserMainThreadStackSize = 4 * 1024 * 1024; }
 #define DIR "ux0:data/oot3d"
 extern int gCodeBlock; extern u32 gPad, gCalls[64], gSwitches; extern s16 gPadX, gPadY; extern u64 gRead, gReadTime; extern const char* gSaves; extern bool gTouch; extern u16 gTouchX, gTouchY;
 static int gLog = -1;
@@ -21,7 +21,7 @@ static void say(const char* f, ...) { char b[512]; va_list a; va_start(a, f); in
 static u64 now() { return sceKernelGetProcessTimeWide(); }
 u64 hostTicks(u64 t) { return t; }       // (the program's own time: it does not wait)
 void hostIdle(u64) {}
-void hostEnd(int why) { fflush(stdout); say("the program ended: %d. See " DIR "/log.txt\n", why); for (;;) sceKernelDelayThread(1000000); }
+void hostEnd(int why) { fflush(stdout); say("the program ended: %d. See " DIR "/oot3d_log.txt\n", why); for (;;) sceKernelDelayThread(1000000); }
 void hostClear(void* p, u32 n) { int r = sceKernelSyncVMDomain(gCodeBlock, p, n); if (r < 0) printf("sync: %08x\n", r); }
 
 static int gFrame; static u32 gLists, gBytes; static u64 gLast;
@@ -48,11 +48,11 @@ void gpuVblank() {
     if (gLists) { if (gLast && gCount < 16384) gTimes[gCount++] = (u32)(t - gLast); gLast = t; gPartBytes += gBytes; gLists = gBytes = 0; }
     if (gFrame - gPartFrame >= 500) {
         int n = gCount - gPartFrom; static u32 s[16384]; memcpy(s, gTimes + gPartFrom, n * 4); qsort(s, n, 4, cmp); u64 sum = 0; for (int i = 0; i < n; i++) sum += s[i];
-        if (n) say("%5d: %3d frames, each %5.2f ms, half under %5.2f, 95%% under %5.2f, most %6.2f; lists %3u KB; read %4llu KB in %4llu ms; %u calls %u turns a frame\n", gFrame, n, sum / 1000.0 / n, s[n / 2] / 1000.0, s[n * 95 / 100] / 1000.0, s[n - 1] / 1000.0,
-            gPartBytes / 1024 / n, (gRead - gPartRead) / 1024, (gReadTime - gPartTime) / 1000, [] { u32 c = 0; for (u32& x : gCalls) { c += x; x = 0; } return c; }() / n, gSwitches / n);
+        if (n) say("%5d: %3d frames, each %5.2f ms, half under %5.2f, 95%% under %5.2f, most %6.2f; lists %3u KB; read %4u KB in %4u ms; %u calls %u turns a frame\n", gFrame, n, sum / 1000.0 / n, s[n / 2] / 1000.0, s[n * 95 / 100] / 1000.0, s[n - 1] / 1000.0,
+            gPartBytes / 1024 / n, (u32)((gRead - gPartRead) / 1024), (u32)((gReadTime - gPartTime) / 1000), [] { u32 c = 0; for (u32& x : gCalls) { c += x; x = 0; } return c; }() / n, gSwitches / n);
         gSwitches = 0; gPartFrom = gCount; gPartFrame = gFrame; gPartRead = gRead; gPartTime = gReadTime; gPartBytes = 0; gLast = now();
     }
-    if (gFrame >= 12000) { u64 z = now() - gStart; say("\nDONE: %d frames of the game (400 s of it) in %.1f s: %.2f ms each.\nA frame has 33.3 ms. Send " DIR "/log.txt\n", gCount, z / 1e6, z / 1000.0 / (gCount ? gCount : 1)); hostEnd(0); }
+    if (gFrame >= 12000) { u64 z = now() - gStart; say("\nDONE: %d frames of the game (400 s of it) in %.1f s: %.2f ms each.\nA frame has 33.3 ms. Send " DIR "/oot3d_log.txt\n", gCount, z / 1e6, z / 1000.0 / (gCount ? gCount : 1)); hostEnd(0); }
     if (gFrame == 100) gTrace = 0;
     monkey();
 }
@@ -63,10 +63,10 @@ static std::string find() {
 }
 int main() {
     scePowerSetArmClockFrequency(444); scePowerSetBusClockFrequency(222); scePowerSetGpuClockFrequency(222); scePowerSetGpuXbarClockFrequency(166);
-    sceIoMkdir("ux0:data", 0777); sceIoMkdir(DIR, 0777); sceIoRemove(DIR "/log.txt"); sceIoRemove(DIR "/out.txt");
+    sceIoMkdir("ux0:data", 0777); sceIoMkdir(DIR, 0777); for (const char* n : {"/log.txt", "/out.txt", "/oot3d_log.txt", "/oot3d_out.txt"}) sceIoRemove((std::string(DIR) + n).c_str());
     sceIoMkdir(DIR "/bench", 0777); sceIoRemove(DIR "/bench/system.dat"); for (int i = 0; i < 6; i++) { char n[64]; snprintf(n, sizeof n, DIR "/bench/save%02d.bin", i); sceIoRemove(n); }
-    psvDebugScreenInit(); gLog = sceIoOpen(DIR "/log.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777); freopen(DIR "/out.txt", "w", stdout); setvbuf(stdout, nullptr, _IONBF, 0);
-    say("ctr-vita, test 1: the game's own code on the console, with no picture.\nIt plays by itself for some minutes and measures.\n\n");
+    psvDebugScreenInit(); gLog = sceIoOpen(DIR "/oot3d_log.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777); freopen(DIR "/oot3d_out.txt", "w", stdout); setvbuf(stdout, nullptr, _IONBF, 0);
+    say("ctr-vita, test 2: the game's own code on the console, with no picture.\nIt plays by itself for some minutes and measures.\n\n");
     static std::string rom = find(); if (rom.empty()) { say("No game: put your own copy (.3ds or .cci, decrypted) in " DIR "\n"); hostEnd(1); }
     say("game: %s\n", rom.c_str()); gSaves = DIR "/bench";
     if (!memoryInit()) { say("no memory\n"); hostEnd(2); }
