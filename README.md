@@ -82,7 +82,7 @@ Then, in the game:
 | START, SELECT, D-pad | the same |
 | Right stick | with the mod: C-stick (camera). Without it: changes the lower screen |
 | Rear touch or front touch, left and right half | with the mod: ZL and ZR. Without it, the front one touches the lower screen |
-| Moving the console | aims in first person (bow, slingshot, hookshot, looking around), as on the 3DS. The game's own *Options* have it too |
+| Moving the console | aims in first person (bow, slingshot, hookshot, looking around), as on the 3DS |
 | **D-pad right + Square** | Settings |
 
 ## Settings
