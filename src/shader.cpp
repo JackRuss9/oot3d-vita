@@ -73,14 +73,14 @@ struct Vs {
         depth--;
     }
 };
-std::string vertexText(const Draw& d) {
-    const u32* r = gPica.r; Vs v{gPica.vs, r}; v.block(r[0x2BA] & 0x1FF, 512);
+std::string vertexText(const u32* r, const Attribute* at, int attributes) {
+    Vs v{gPica.vs, r}; v.block(r[0x2BA] & 0x1FF, 512);
     std::string s = "VERTEX_BEGIN\n"; u32 have = 0;
-    for (int i = 0; i < d.attributes; i++) { have |= 1u << d.attribute[i].reg; }
+    for (int i = 0; i < attributes; i++) { have |= 1u << at[i].reg; }
     std::string in;
-    for (int i = 0; i < d.attributes; i++) put(in, "VERTEX_IN(%d, a%d)\n", i, i);
+    for (int i = 0; i < attributes; i++) put(in, "VERTEX_IN(%d, a%d)\n", i, i);
     s = in + "UNIFORM_ARRAY(c, 96)\nUNIFORM_ARRAY(f, 12)\nUNIFORM4(depth)\nVERTEX_MAIN\n";
-    for (int i = 0; i < d.attributes; i++) { static const char* k[4] = {"float4(a%d.x, 0.0, 0.0, 1.0)", "float4(a%d.xy, 0.0, 1.0)", "float4(a%d.xyz, 1.0)", "a%d"}; put(s, "float4 v%d = ", d.attribute[i].reg); put(s, k[d.attribute[i].count - 1], i); s += ";\n"; }
+    for (int i = 0; i < attributes; i++) { static const char* k[4] = {"float4(a%d.x, 0.0, 0.0, 1.0)", "float4(a%d.xy, 0.0, 1.0)", "float4(a%d.xyz, 1.0)", "a%d"}; put(s, "float4 v%d = ", at[i].reg); put(s, k[at[i].count - 1], i); s += ";\n"; }
     u32 n = (r[0x242] & 15) + 1; // the ones with one value for all
     for (u32 a = 0; a < n; a++) { u32 reg = (a < 8 ? r[0x2BB] >> (4 * a) : r[0x2BC] >> (4 * (a - 8))) & 15; if (!(have >> reg & 1)) { put(s, "float4 v%u = f[%u];\n", reg, a); have |= 1u << reg; } }
     for (int i = 0; i < 16; i++) { char k[8]; snprintf(k, sizeof k, "v%d", i); if (!(have >> i & 1) && v.s.find(k) != std::string::npos) put(s, "float4 v%d = float4(0.0, 0.0, 0.0, 1.0);\n", i); }
@@ -103,13 +103,13 @@ std::string vertexText(const Draw& d) {
 static const char* one(std::string& s, u32 src, int stage) {
     switch (src) { case 0: case 1: return "color"; case 2: return "low4(0.0, 0.0, 0.0, 0.0)"; case 3: return "t0"; case 4: return "t1"; case 5: return "t2"; case 13: return "buf"; case 14: { static char b[4][16]; static int i; i = (i + 1) & 3; snprintf(b[i], 16, "tev[%d]", stage); return b[i]; } case 15: return "last"; default: return "low4(0.0, 0.0, 0.0, 0.0)"; }
 }
-std::string fragmentText(const Draw& d) {
-    const u32* r = gPica.r; std::string s, b; static const int at[6] = {0xC0, 0xC8, 0xD0, 0xD8, 0xF0, 0xF8};
+std::string fragmentText(const u32* r, u32 flags) {
+    std::string s; static const int at[6] = {0xC0, 0xC8, 0xD0, 0xD8, 0xF0, 0xF8};
     s = "SAMPLER(0, tex0)\nSAMPLER(1, tex1)\nSAMPLER(2, tex2)\nSAMPLER(3, fogs)\nUNIFORM_ARRAY(tev, 8)\nUNIFORM4(alpha)\nFRAGMENT_MAIN\n";
     s += "low4 color = I_COLOR;\nlow4 last = low4(0.0, 0.0, 0.0, 0.0);\nlow4 buf = tev[6]; low4 next = buf;\nlow3 A, B, C, R; low x, y, w, q;\n";
-    if (d.sampler[0].texture >= 0) s += "low4 t0 = TEXTURE(tex0, I_TC01.xy);\n"; else s += "low4 t0 = low4(0.0, 0.0, 0.0, 1.0);\n";
-    if (d.sampler[1].texture >= 0) s += "low4 t1 = TEXTURE(tex1, I_TC01.zw);\n"; else s += "low4 t1 = low4(0.0, 0.0, 0.0, 1.0);\n";
-    if (d.sampler[2].texture >= 0) s += (r[0x80] >> 13 & 1) ? "low4 t2 = TEXTURE(tex2, I_TC01.zw);\n" : "low4 t2 = TEXTURE(tex2, I_TC2Z.xy);\n"; else s += "low4 t2 = low4(0.0, 0.0, 0.0, 1.0);\n";
+    if (flags & 1) s += "low4 t0 = TEXTURE(tex0, I_TC01.xy);\n"; else s += "low4 t0 = low4(0.0, 0.0, 0.0, 1.0);\n";
+    if (flags & 2) s += "low4 t1 = TEXTURE(tex1, I_TC01.zw);\n"; else s += "low4 t1 = low4(0.0, 0.0, 0.0, 1.0);\n";
+    if (flags & 4) s += (flags >> 13 & 1) ? "low4 t2 = TEXTURE(tex2, I_TC01.zw);\n" : "low4 t2 = TEXTURE(tex2, I_TC2Z.xy);\n"; else s += "low4 t2 = low4(0.0, 0.0, 0.0, 1.0);\n";
     for (int i = 0; i < 6; i++) {
         const u32* e = r + at[i]; bool pass = (e[0] & 0xF000F) == 0xF000F && !(e[1] & 0x700F) && !(e[2] & 0xF000F) && !(e[4] & 0x30003);
         if (!pass) {
@@ -130,7 +130,7 @@ std::string fragmentText(const Draw& d) {
         if (i < 4) { if (r[0xE0] >> (8 + i) & 1) s += "next.xyz = last.xyz;\n"; if (r[0xE0] >> (12 + i) & 1) s += "next.w = last.w;\n"; }
     }
     if (r[0x104] & 1) { static const char* f[8] = {"true", 0, "last.w != alpha.x", "last.w == alpha.x", "last.w >= alpha.x", "last.w > alpha.x", "last.w <= alpha.x", "last.w < alpha.x"}; const char* k = f[r[0x104] >> 4 & 7]; if (k) put(s, "if (%s) discard;\n", k); }
-    if (d.fogTexture >= 0) s += "{ float z = clamp(I_TC2Z.z / I_TC2Z.w, 0.0, 1.0); float k = clamp(TEXTURE(fogs, float2((z * 128.0 + 0.5) / 129.0, 0.5)).x, 0.0, 1.0); last.xyz = tev[7].xyz * (1.0 - k) + last.xyz * k; }\n";
+    if (flags & 8) s += "{ float z = clamp(I_TC2Z.z / I_TC2Z.w, 0.0, 1.0); float k = clamp(TEXTURE(fogs, float2((z * 128.0 + 0.5) / 129.0, 0.5)).x, 0.0, 1.0); last.xyz = tev[7].xyz * (1.0 - k) + last.xyz * k; }\n";
     s += "O_FRAGMENT = last;\nFRAGMENT_END\n";
     return s;
 }

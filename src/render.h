@@ -16,8 +16,14 @@ struct Draw {
     float blendColor[4];
     float view[4];                             // of the target: 0 to 1
 };
-std::string vertexText(const Draw& d);
-std::string fragmentText(const Draw& d);
+// A shader's making: registers, and what is not in them. A line of text, for a list of those that a game uses.
+std::string vertexText(const u32* r, const Attribute* a, int n);
+std::string fragmentText(const u32* r, u32 flags); // 1, 2, 4: its textures, 8: fog, 0x2000: the third has the second's place
+struct Recipe { bool vertex; u64 key; u32 r[0x300]; Attribute attribute[12]; int attributes; u32 flags; };
+void vertexKey(Recipe& q); void fragmentKey(Recipe& q); // from r and the rest
+std::string recipeLine(const Recipe& q); bool recipeRead(const char* line, Recipe& q);
+std::string recipeText(const Recipe& q);
+const Recipe& recipeNow(bool vertex);          // of the draw that is being made
 void renderFrame();                            // a frame ends
 void renderTouched(u32 pa, u32 size);          // the program wrote there
 // a device

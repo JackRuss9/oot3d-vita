@@ -1,5 +1,6 @@
 #include "render.h"
 #include <cstring>
+#include <cstdlib>
 #include <map>
 #include <unordered_map>
 #include <vector>
@@ -66,6 +67,34 @@ static int texture(u32 at, u32 w, u32 h, u32 format, u32 levels) {
 }
 void renderFrame() { gFrame++; }
 
+// ---- which programs
+static const u16 kVs[] = {0x2B0, 0x2B1, 0x2B2, 0x2B3, 0x2B4, 0x2BA, 0x2BB, 0x2BC, 0x2BD, 0x242, 0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x4F};
+static const u16 kFs[] = {0xC0, 0xC1, 0xC2, 0xC4, 0xC8, 0xC9, 0xCA, 0xCC, 0xD0, 0xD1, 0xD2, 0xD4, 0xD8, 0xD9, 0xDA, 0xDC, 0xF0, 0xF1, 0xF2, 0xF4, 0xF8, 0xF9, 0xFA, 0xFC, 0xE0, 0x104};
+static Recipe gVertex = {true}, gFragment = {false};
+const Recipe& recipeNow(bool v) { return v ? gVertex : gFragment; }
+void vertexKey(Recipe& q) {
+    PicaShader& s = gPica.vs; static u64 code; if (s.dirty || !code) { code = hash(s.code, sizeof s.code, 7); code = hash(s.swizzle, sizeof s.swizzle, code); s.dirty = false; }
+    u32 k[24]; int n = 0; for (u16 i : kVs) k[n++] = i == 0x2B0 ? q.r[i] & 0xFFFF : i == 0x242 ? q.r[i] & 15 : q.r[i];
+    q.key = hash(k, n * 4, code); for (int i = 0; i < q.attributes; i++) { u32 a = q.attribute[i].reg << 8 | q.attribute[i].count; q.key = hash(&a, 4, q.key); }
+}
+void fragmentKey(Recipe& q) {
+    u32 k[24]; int n = 0; for (int i = 0; i < 24; i += 4) { const u32* r = q.r; k[n++] = r[kFs[i]]; k[n++] = r[kFs[i + 1]]; u32 e = r[kFs[i + 3]]; k[n++] = r[kFs[i + 2]] | (e << 8 & 0x300) | (e << 8 & 0x3000000); } k[n++] = q.r[0xE0] & 0xFF07; k[n++] = q.r[0x104] & 0x71;
+    k[n++] = q.flags; q.key = hash(k, n * 4, 3);
+}
+std::string recipeLine(const Recipe& q) {
+    std::string s = q.vertex ? "v" : "f"; char b[16]; auto put = [&](u32 v) { snprintf(b, sizeof b, " %x", v); s += b; };
+    if (q.vertex) { for (u16 i : kVs) put(i == 0x2B0 ? q.r[i] & 0xFFFF : i == 0x242 ? q.r[i] & 15 : q.r[i]); put(q.attributes); for (int i = 0; i < q.attributes; i++) put(q.attribute[i].reg << 8 | q.attribute[i].count); }
+    else { for (u16 i : kFs) put(i == 0xE0 ? q.r[i] & 0xFF07 : i == 0x104 ? q.r[i] & 0x71 : q.r[i]); put(q.flags); }
+    return s;
+}
+bool recipeRead(const char* p, Recipe& q) {
+    if (*p != 'v' && *p != 'f') return false; memset(&q, 0, sizeof q); q.vertex = *p++ == 'v'; char* e; auto get = [&](u32& v) { v = strtoul(p, &e, 16); bool ok = e != p; p = e; return ok; };
+    if (q.vertex) { for (u16 i : kVs) if (!get(q.r[i])) return false; u32 n, a; if (!get(n) || n > 12) return false; q.attributes = n; for (u32 i = 0; i < n; i++) { if (!get(a)) return false; q.attribute[i].reg = a >> 8 & 15; q.attribute[i].count = a & 7; } vertexKey(q); }
+    else { for (u16 i : kFs) if (!get(q.r[i])) return false; if (!get(q.flags)) return false; fragmentKey(q); }
+    return true;
+}
+std::string recipeText(const Recipe& q) { return q.vertex ? vertexText(q.r, q.attribute, q.attributes) : fragmentText(q.r, q.flags); }
+
 // ---- draws
 static int gFog = -1;
 void rDraw(bool indexed) {
@@ -113,11 +142,8 @@ void rDraw(bool indexed) {
     float vw = picaF24(r[0x41]) * 2, vh = picaF24(r[0x43]) * 2; d.view[0] = (float)(r[0x68] & 0x3FF) / w; d.view[1] = (float)(r[0x68] >> 16 & 0x3FF) / h; d.view[2] = vw / w; d.view[3] = vh / h;
     d.c = p.vs.f; d.fixed = p.fixed;
     // which programs
-    static u64 code; if (p.vs.dirty || !code) { code = hash(p.vs.code, sizeof p.vs.code, 7); code = hash(p.vs.swizzle, sizeof p.vs.swizzle, code); p.vs.dirty = false; }
-    u32 k[24]; int n = 0; k[n++] = r[0x2B0] & 0xFFFF; for (int i = 0; i < 4; i++) k[n++] = r[0x2B1 + i]; k[n++] = r[0x2BA]; k[n++] = r[0x2BB]; k[n++] = r[0x2BC]; k[n++] = r[0x2BD]; k[n++] = r[0x242] & 15; for (int i = 0; i < 7; i++) k[n++] = r[0x50 + i]; k[n++] = r[0x4F];
-    d.vsKey = hash(k, n * 4, code); for (int i = 0; i < d.attributes; i++) { u32 q = d.attribute[i].reg << 8 | d.attribute[i].count; d.vsKey = hash(&q, 4, d.vsKey); }
-    n = 0; for (int i = 0; i < 6; i++) { const u32* e = r + at[i]; k[n++] = e[0]; k[n++] = e[1]; k[n++] = e[2] | (e[4] << 8 & 0x300) | (e[4] << 8 & 0x3000000); } k[n++] = r[0xE0] & 0xFF07; k[n++] = r[0x104] & 0x71;
-    k[n++] = (d.sampler[0].texture >= 0) | (d.sampler[1].texture >= 0) << 1 | (d.sampler[2].texture >= 0) << 2 | (r[0x80] & 0x2000) | (d.fogTexture >= 0) << 3; d.fsKey = hash(k, n * 4, 3);
+    gVertex.attributes = d.attributes; memcpy(gVertex.attribute, d.attribute, sizeof d.attribute); for (u16 i : kVs) gVertex.r[i] = r[i]; vertexKey(gVertex); d.vsKey = gVertex.key;
+    for (u16 i : kFs) gFragment.r[i] = r[i]; gFragment.flags = (d.sampler[0].texture >= 0) | (d.sampler[1].texture >= 0) << 1 | (d.sampler[2].texture >= 0) << 2 | (r[0x80] & 0x2000) | (d.fogTexture >= 0) << 3; fragmentKey(gFragment); d.fsKey = gFragment.key;
     devDraw(d);
 }
 void rFill(const u32*) {}

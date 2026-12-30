@@ -9,6 +9,7 @@
 #include <psp2/kernel/processmgr.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
+#include <psp2/io/dirent.h>
 #include <vitashark.h>
 #include <cstdio>
 #include <cstdlib>
@@ -36,7 +37,10 @@ struct Gone { void* p; u32 frame; }; static std::vector<Gone> gGone;
 static u8* gRing; static const u32 kRing = 5 << 20; static u32 gRingAt; static int gSlot; static u32 gSlotFrame[3]; // vertices of a frame
 static void* ring(u32 n, u32 align = 16) { gRingAt = (gRingAt + align - 1) & ~(align - 1); if (gRingAt + n > kRing) return nullptr; void* p = gRing + gSlot * kRing + gRingAt; gRingAt += n; return p; }
 
+static void black(u32* p, int x, int y, int w, int h) { if (w > 0) for (int j = y; j < y + h; j++) memset(p + j * 960 + x, 0, w * 4); }
 static void showCallback(const void* d) {
+    u32* px = (u32*)*(void* const*)d; if (menuLower() == 1) black(px, 725, 141, 235, 403); else if (!menuWide()) { black(px, 0, 0, 27, 544); black(px, 933, 0, 27, menuLower() == 0 ? 352 : 544); } // (what the two screens leave)
+    menuDraw(*(void* const*)d);
     SceDisplayFrameBuf f; memset(&f, 0, sizeof f); f.size = sizeof f; f.base = *(void* const*)d; f.pitch = 960; f.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8; f.width = 960; f.height = 544;
     sceDisplaySetFrameBuf(&f, SCE_DISPLAY_SETBUF_NEXTFRAME); sceDisplayWaitSetFrameBuf();
 }
@@ -44,33 +48,47 @@ static void* hostAlloc(void*, unsigned int n) { return malloc(n); }
 static void hostFree(void*, void* p) { free(p); }
 
 // ---- programs. The compiler wants a large stack, so it has a thread of its own; what it makes is kept in files.
-#define SHADERS "ux0:data/oot3d/shaders"
+#define SHADERS "ux0:data/oot3d/shader_cache"
 static const char* kHead = "#define low half\n#define low3 half3\n#define low4 half4\n#define FULL3(x) low3(x, x, x)\n#define TEXTURE(s, c) tex2D(s, c)\n#define inversesqrt rsqrt\n#define SAMPLER(i, n) uniform sampler2D n : TEXUNIT##i;\n#define UNIFORM_ARRAY(n, k) uniform float4 n[k];\n#define UNIFORM4(n) uniform float4 n;\n#define VERTEX_IN(i, n)\n"
     "#define POSITION_OUT(p, z) O_POS = float4(-p.y, p.x, (z) * 2.0 - p.w, p.w);\n#define VERTEX_END }\n#define FRAGMENT_END return O_FRAGMENT; }\n#define FRAGMENT_MAIN low4 main(float4 I_COLOR : COLOR0, float4 I_TC01 : TEXCOORD0, float4 I_TC2Z : TEXCOORD1) : COLOR0 { low4 O_FRAGMENT;\n";
 static struct { std::string text; bool vertex; SceGxmProgram* out; SceUID go, done; bool ready; } gJob;
+static std::vector<Recipe> gLater; static volatile bool gUrgent, gLaterGo; static SceUID gCompiler; // (made while nothing else is asked for)
 static void compilerSays(const char* m, shark_log_level l, int line) { if (l == SHARK_LOG_ERROR) say("shader, line %d: %s\n", line, m); }
+static std::string fileOf(const std::string& text, bool vertex) { // (by what it is made from)
+    u64 key = 0xcbf29ce484222325ull; for (char x : text) key = (key ^ (u8)x) * 0x100000001b3ull; char n[96]; snprintf(n, sizeof n, SHADERS "/%08x%08x.%c", (unsigned)(key >> 32), (unsigned)key, vertex ? 'v' : 'f'); return n; }
+static bool fileThere(const std::string& n) { SceIoStat s; return sceIoGetstat(n.c_str(), &s) >= 0 && s.st_size >= 64; }
+static void fileWrite(const std::string& n, const void* p, u32 z) { SceUID f = sceIoOpen(n.c_str(), SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777); if (f >= 0) { sceIoWrite(f, p, z); sceIoClose(f); } }
+static std::string textFor(const Recipe& q) {
+    std::string s = recipeText(q); if (!q.vertex) return s; std::string m = "void main("; char b[32]; for (int i = 0; i < q.attributes; i++) { snprintf(b, sizeof b, "float4 a%d, ", i); m += b; }
+    m += "out float4 O_POS : POSITION, out float4 O_COLOR : COLOR0, out float4 O_TC01 : TEXCOORD0, out float4 O_TC2Z : TEXCOORD1) {"; s.replace(s.find("VERTEX_MAIN"), 11, m); return s;
+}
+static SceGxmProgram* compile(const std::string& text, bool vertex, u32& size) { // on the compiler's thread; to be freed
+    if (!gJob.ready) { if (shark_init(nullptr) < 0 && shark_init("ur0:data/external/libshacccg.suprx") < 0) { say("libshacccg.suprx is missing in ur0:data\n"); hostStop(); } shark_install_log_cb(compilerSays); shark_set_warnings_level(SHARK_WARN_SILENT); gJob.ready = true; }
+    size = (u32)text.size(); // (in: the text's; out: the program's.) Vertex programs: O3 breaks the compiler with long ones
+    const SceGxmProgram* p = shark_compile_shader_extended(text.c_str(), &size, vertex ? SHARK_VERTEX_SHADER : SHARK_FRAGMENT_SHADER, vertex ? SHARK_OPT_SAFE : SHARK_OPT_FAST, vertex ? 0 : 1, 0, 1);
+    SceGxmProgram* o = nullptr; if (p && size) { o = (SceGxmProgram*)malloc(size); memcpy(o, p, size); } shark_clear_output(); return o;
+}
 static int compilerThread(SceSize, void*) {
     for (;;) {
-        sceKernelWaitSema(gJob.go, 1, nullptr); gJob.out = nullptr;
-        if (!gJob.ready) { if (shark_init(nullptr) < 0 && shark_init("ur0:data/external/libshacccg.suprx") < 0) { say("libshacccg.suprx is missing in ur0:data\n"); hostStop(); } shark_install_log_cb(compilerSays); shark_set_warnings_level(SHARK_WARN_SILENT); gJob.ready = true; }
-        u32 size = (u32)gJob.text.size(); // (in: the text's; out: the program's.) Vertex programs: O3 breaks the compiler with long ones
-        const SceGxmProgram* p = shark_compile_shader_extended(gJob.text.c_str(), &size, gJob.vertex ? SHARK_VERTEX_SHADER : SHARK_FRAGMENT_SHADER, gJob.vertex ? SHARK_OPT_SAFE : SHARK_OPT_FAST, gJob.vertex ? 0 : 1, 0, 1);
-        if (p && size) { gJob.out = (SceGxmProgram*)malloc(size); memcpy(gJob.out, p, size); gJob.text.assign((const char*)p, size); }
-        shark_clear_output(); sceKernelSignalSema(gJob.done, 1);
+        SceUInt wait = 50000;
+        if (sceKernelWaitSema(gJob.go, 1, &wait) >= 0) { u32 size; gJob.out = compile(gJob.text, gJob.vertex, size); if (gJob.out) gJob.text.assign((const char*)gJob.out, size); sceKernelSignalSema(gJob.done, 1); continue; }
+        if (gUrgent || !gLaterGo || gLater.empty()) continue; Recipe q = gLater.back(); gLater.pop_back(); std::string text = kHead + textFor(q), n = fileOf(text, q.vertex); if (fileThere(n)) continue;
+        u32 size; SceGxmProgram* p = compile(text, q.vertex, size); if (p) { fileWrite(n, p, size); free(p); }
     }
     return 0;
 }
 struct Program { SceGxmShaderPatcherId id; const SceGxmProgram* p; const SceGxmProgramParameter* u[4]; bool bad; };
-static Program program(u64 key, bool vertex, const std::string& text) {
-    char n[96]; snprintf(n, sizeof n, SHADERS "/%08x%08x.%c", (u32)(key >> 32), (u32)key, vertex ? 'v' : 'f'); Program r; memset(&r, 0, sizeof r); SceGxmProgram* p = nullptr;
-    SceUID f = sceIoOpen(n, SCE_O_RDONLY, 0);
-    if (f >= 0) { int z = (int)sceIoLseek(f, 0, SCE_SEEK_END); sceIoLseek(f, 0, SCE_SEEK_SET); p = (SceGxmProgram*)malloc(z > 64 ? z : 64); if (z < 64 || sceIoRead(f, p, z) != z || sceGxmProgramCheck(p) < 0) { free(p); p = nullptr; } sceIoClose(f); }
-    if (!p) {
-        u64 t = sceKernelGetProcessTimeWide(); gJob.text = kHead + text; gJob.vertex = vertex; std::string keep = gJob.text; sceKernelSignalSema(gJob.go, 1); sceKernelWaitSema(gJob.done, 1, nullptr); p = gJob.out; gGpu.compiled++; gGpu.compileUs += (u32)(sceKernelGetProcessTimeWide() - t);
-        if (p) { f = sceIoOpen(n, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777); if (f >= 0) { sceIoWrite(f, gJob.text.data(), gJob.text.size()); sceIoClose(f); } }
-        else { say("a shader does not compile: %s\n", n); strcat(n, ".txt"); f = sceIoOpen(n, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777); if (f >= 0) { sceIoWrite(f, keep.data(), keep.size()); sceIoClose(f); } r.bad = true; return r; }
-    }
-    r.p = p; if (sceGxmShaderPatcherRegisterProgram(gPatcher, p, &r.id) < 0) { say("a shader is not taken: %s\n", n); r.bad = true; return r; }
+static SceGxmProgram* fileRead(const std::string& n) {
+    SceUID f = sceIoOpen(n.c_str(), SCE_O_RDONLY, 0); if (f < 0) return nullptr; int z = (int)sceIoLseek(f, 0, SCE_SEEK_END); sceIoLseek(f, 0, SCE_SEEK_SET);
+    SceGxmProgram* p = (SceGxmProgram*)malloc(z > 64 ? z : 64); if (z < 64 || sceIoRead(f, p, z) != z || sceGxmProgramCheck(p) < 0) { free(p); p = nullptr; } sceIoClose(f); return p;
+}
+static SceGxmProgram* compileNow(const std::string& n, const std::string& text, bool vertex) {
+    u64 t = sceKernelGetProcessTimeWide(); gUrgent = true; gJob.text = text; gJob.vertex = vertex; sceKernelChangeThreadPriority(gCompiler, 0x10000100); sceKernelSignalSema(gJob.go, 1); sceKernelWaitSema(gJob.done, 1, nullptr); sceKernelChangeThreadPriority(gCompiler, 0x10000100 + 20); gUrgent = false;
+    gGpu.compiled++; gGpu.compileUs += (u32)(sceKernelGetProcessTimeWide() - t); if (gJob.out) fileWrite(n, gJob.text.data(), gJob.text.size()); else { say("a shader does not compile: %s\n", n.c_str()); fileWrite(n + ".txt", text.data(), text.size()); } return gJob.out;
+}
+static Program program(bool vertex, const std::string& body) {
+    std::string text = kHead + body, n = fileOf(text, vertex); Program r; memset(&r, 0, sizeof r); SceGxmProgram* p = fileRead(n); if (!p) p = compileNow(n, text, vertex); if (!p) { r.bad = true; return r; }
+    r.p = p; if (sceGxmShaderPatcherRegisterProgram(gPatcher, p, &r.id) < 0) { say("a shader is not taken: %s\n", n.c_str()); r.bad = true; return r; }
     static const char* names[2][4] = {{"tev", "alpha", nullptr, nullptr}, {"c", "f", "depth", nullptr}};
     for (int i = 0; i < 4; i++) if (names[vertex][i]) r.u[i] = sceGxmProgramFindParameterByName(p, names[vertex][i]);
     return r;
@@ -102,9 +120,10 @@ void gpuInit() {
     gRing = (u8*)block("vertices", PLAIN, kRing * 3); gNotes = (volatile u32*)sceGxmGetNotificationRegion();
     SceKernelFreeMemorySizeInfo m; m.size = sizeof m; sceKernelGetFreeMemorySize(&m); gArenaSize = std::min<u32>((m.size_cdram - (4 << 20)) & ~0x3FFFFu, 80u << 20); gArena = sceClibMspaceCreate(block("textures", CDRAM, gArenaSize), gArenaSize);
     say("gpu: textures %u MB; left: %u MB plain, %u MB cdram\n", gArenaSize >> 20, (u32)m.size_user >> 20, ((u32)m.size_cdram - gArenaSize) >> 20);
+    { SceUID o = sceIoDopen("ux0:data/oot3d/shaders"); if (o >= 0) { SceIoDirent e; for (memset(&e, 0, sizeof e); sceIoDread(o, &e) > 0; memset(&e, 0, sizeof e)) { std::string n = e.d_name; if (n.size() >= 18 && n[16] == '.') sceIoRemove(("ux0:data/oot3d/shaders/" + n).c_str()); } sceIoDclose(o); sceIoRmdir("ux0:data/oot3d/shaders"); } } // (test 6's)
     sceIoMkdir(SHADERS, 0777); gJob.go = sceKernelCreateSema("compile", 0, 0, 1, nullptr); gJob.done = sceKernelCreateSema("compiled", 0, 0, 1, nullptr);
-    SceUID th = sceKernelCreateThread("compiler", compilerThread, 0x10000100, 2 << 20, 0, SCE_KERNEL_CPU_MASK_USER_1, nullptr); sceKernelStartThread(th, 0, nullptr);
-    Program v = program(1, true, "void main(float4 at, out float4 O_POS : POSITION, out float2 tc : TEXCOORD0) { O_POS = float4(at.xy, 0.5, 1.0); tc = at.zw; }\n"), f = program(2, false, "uniform sampler2D tex0 : TEXUNIT0;\nfloat4 main(float2 tc : TEXCOORD0) : COLOR0 { return float4(tex2D(tex0, tc).xyz, 1.0); }\n"); if (v.bad || f.bad) hostStop();
+    gCompiler = sceKernelCreateThread("compiler", compilerThread, 0x10000100 + 20, 2 << 20, 0, SCE_KERNEL_CPU_MASK_USER_2, nullptr); sceKernelStartThread(gCompiler, 0, nullptr);
+    Program v = program(true, "void main(float4 at, out float4 O_POS : POSITION, out float2 tc : TEXCOORD0) { O_POS = float4(at.xy, 0.5, 1.0); tc = at.zw; }\n"), f = program(false, "uniform sampler2D tex0 : TEXUNIT0;\nfloat4 main(float2 tc : TEXCOORD0) : COLOR0 { return float4(tex2D(tex0, tc).xyz, 1.0); }\n"); if (v.bad || f.bad) hostStop();
     SceGxmVertexAttribute a; memset(&a, 0, sizeof a); a.format = SCE_GXM_ATTRIBUTE_FORMAT_F32; a.componentCount = 4; a.regIndex = sceGxmProgramParameterGetResourceIndex(sceGxmProgramFindParameterByName(v.p, "at")); SceGxmVertexStream st; st.stride = 16; st.indexSource = SCE_GXM_INDEX_SOURCE_INDEX_16BIT;
     CHECK(sceGxmShaderPatcherCreateVertexProgram(gPatcher, v.id, &a, 1, &st, 1, &gShowV)); CHECK(sceGxmShaderPatcherCreateFragmentProgram(gPatcher, f.id, SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4, SCE_GXM_MULTISAMPLE_NONE, nullptr, v.p, &gShowF));
 }
@@ -139,15 +158,36 @@ int devFog(int old, const float* v) { // (a new one each time: the GPU may be re
     sceGxmTextureInitLinear(&x.t, x.data, SCE_GXM_TEXTURE_FORMAT_F16_RRRR, 129, 1, 0); sceGxmTextureSetMinFilter(&x.t, SCE_GXM_TEXTURE_FILTER_LINEAR); sceGxmTextureSetMagFilter(&x.t, SCE_GXM_TEXTURE_FILTER_LINEAR); sceGxmTextureSetUAddrMode(&x.t, SCE_GXM_TEXTURE_ADDR_CLAMP); sceGxmTextureSetVAddrMode(&x.t, SCE_GXM_TEXTURE_ADDR_CLAMP); return old;
 }
 
+// ---- the list of those that the game uses, made with a PC that went all over it: they are made at the first start
+#include <psp2/ctrl.h>
+static std::unordered_map<u64, bool> gListed;
+static void meet(bool vertex) { // one that is not in it: kept in a file, for the list to grow
+    const Recipe& q = recipeNow(vertex); if (gListed.count(q.key)) return; gListed[q.key] = true; std::string l = recipeLine(q) + "\n"; SceUID f = sceIoOpen("ux0:data/oot3d/oot3d_new_shaders.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_APPEND, 0777); if (f >= 0) { sceIoWrite(f, l.data(), l.size()); sceIoClose(f); }
+}
+static void prepare() {
+    std::vector<Recipe> all; std::vector<std::string> names; FILE* f = fopen("app0:shaders.txt", "r"); char b[1024]; Recipe q; int listed = 0;
+    if (f) { while (fgets(b, sizeof b, f)) if (recipeRead(b, q)) { gListed[q.key] = true; listed++; std::string n = fileOf(kHead + textFor(q), q.vertex); if (std::find(names.begin(), names.end(), n) == names.end() && !fileThere(n)) { all.push_back(q); names.push_back(n); } } fclose(f); }
+    say("shaders: %d in the list, %u to make\n", listed, (u32)all.size()); if (all.empty()) return;
+    u64 t0 = sceKernelGetProcessTimeWide(); u32 i = 0; int k = 0;
+    for (; i < all.size(); i++) {
+        u32* p = (u32*)gShow[k].data; memset(p, 0, 960 * 544 * 4); u64 t = sceKernelGetProcessTimeWide() - t0; snprintf(b, sizeof b, "PREPARING THE GRAPHICS: %u OF %u", i + 1, (u32)all.size()); menuText(p, 270, 220, 0xFFFFFFFF, b);
+        menuText(p, 270, 250, 0xFFB0B0B0, "ONLY AT THE FIRST START. THE GAME IS SMOOTH LATER."); if (i > 5) { snprintf(b, sizeof b, "ABOUT %u MINUTES LEFT.  START: PLAY NOW, THE REST MEANWHILE", (u32)(t * (all.size() - i) / i / 60000000) + 1); menuText(p, 190, 280, 0xFFB0B0B0, b); }
+        for (int y = 320; y < 328; y++) for (int x = 230; x < 730; x++) p[y * 960 + x] = (u32)(x - 230) * all.size() < i * 500 ? 0xFF60E060 : 0xFF404040;
+        SceDisplayFrameBuf d; memset(&d, 0, sizeof d); d.size = sizeof d; d.base = p; d.pitch = 960; d.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8; d.width = 960; d.height = 544; sceDisplaySetFrameBuf(&d, SCE_DISPLAY_SETBUF_NEXTFRAME); k ^= 1;
+        SceGxmProgram* x = compileNow(names[i], kHead + textFor(all[i]), all[i].vertex); free(x);
+        SceCtrlData c; if (sceCtrlPeekBufferPositive(0, &c, 1) >= 0 && c.buttons & SCE_CTRL_START) { i++; break; }
+    }
+    gLater.assign(all.begin() + i, all.end()); std::reverse(gLater.begin(), gLater.end()); say("shaders: %u made in %u s\n", i, (u32)((sceKernelGetProcessTimeWide() - t0) / 1000000)); gLaterGo = true;
+}
+
 // ---- draws
 static u64 mix(u64 h, u32 v) { h = (h ^ v) * 0x9E3779B97F4A7C15ull; return h ^ h >> 29; }
 void devDraw(const Draw& d) {
     if (gTransferred[d.target]) gpuPresent(); // (the next frame begins)
     static std::unordered_map<u64, Program> gV, gF; static std::unordered_map<u64, SceGxmVertexProgram*> gVp; static std::unordered_map<u64, SceGxmFragmentProgram*> gFp;
-    auto v = gV.find(d.vsKey); if (v == gV.end()) {
-        std::string s = vertexText(d), m = "void main("; char b[32]; for (int i = 0; i < d.attributes; i++) { snprintf(b, sizeof b, "float4 a%d, ", i); m += b; }
-        m += "out float4 O_POS : POSITION, out float4 O_COLOR : COLOR0, out float4 O_TC01 : TEXCOORD0, out float4 O_TC2Z : TEXCOORD1) {"; size_t at = s.find("VERTEX_MAIN"); s.replace(at, 11, m); v = gV.emplace(d.vsKey, program(d.vsKey, true, s)).first; }
-    auto f = gF.find(d.fsKey); if (f == gF.end()) f = gF.emplace(d.fsKey, program(d.fsKey, false, fragmentText(d))).first;
+    static bool prepared; if (!prepared) { prepared = true; prepare(); } // (the program's own vertex program is there by now)
+    auto v = gV.find(d.vsKey); if (v == gV.end()) { meet(true); v = gV.emplace(d.vsKey, program(true, textFor(recipeNow(true)))).first; }
+    auto f = gF.find(d.fsKey); if (f == gF.end()) { meet(false); f = gF.emplace(d.fsKey, program(false, textFor(recipeNow(false)))).first; }
     if (v->second.bad || f->second.bad) return;
     // vertices: together, each attribute at a multiple of four
     static const u8 kSize[4] = {1, 1, 2, 4}; static const u8 kFormat[4] = {SCE_GXM_ATTRIBUTE_FORMAT_S8, SCE_GXM_ATTRIBUTE_FORMAT_U8, SCE_GXM_ATTRIBUTE_FORMAT_S16, SCE_GXM_ATTRIBUTE_FORMAT_F32};
@@ -203,15 +243,15 @@ void devDraw(const Draw& d) {
 }
 
 // ---- the picture
-int gView; // 0: the upper screen with the lower in a corner, 1: the lower one large, 2: the upper one alone
-void lowerScreen(float* r) { if (gView == 0) { r[0] = 960 - 256; r[1] = 544 - 192; r[2] = 256; r[3] = 192; } else if (gView == 1) { r[0] = 0; r[1] = 0; r[2] = 725; r[3] = 544; } else r[2] = r[3] = 0; }
+// (menuLower: 0 the lower screen in a corner, 1 large, 2 hidden)
+void lowerScreen(float* r) { int v = menuLower(); if (v == 0) { r[0] = 960 - 256; r[1] = 544 - 192; r[2] = 256; r[3] = 192; } else if (v == 1) { r[0] = 0; r[1] = 0; r[2] = 725; r[3] = 544; } else r[0] = r[1] = r[2] = r[3] = 0; }
 void gpuTransferred(int t) { gTransferred[t] = true; }
 void gpuPresent() {
     if (!gTransferred[0] && !gTransferred[1]) return; gTransferred[0] = gTransferred[1] = false; if (!gDrawn[0] && !gDrawn[1]) return; gDrawn[0] = gDrawn[1] = false; endScene(0);
     u64 t0 = sceKernelGetProcessTimeWide();
     CHECK(sceGxmBeginScene(gCtx, 0, gShowRt, nullptr, nullptr, gShow[gBack].sync, &gShow[gBack].color, nullptr)); gScene = 2;
     float r[4]; lowerScreen(r); struct { int t; float x, y, w, h; } q[2]; int n = 0;
-    if (gView == 1) { q[n++] = {1, r[0], r[1], r[2], r[3]}; q[n++] = {0, 725, 0, 235, 141}; } else { q[n++] = {0, 0, 0, 960, 544}; if (r[2] > 0) q[n++] = {1, r[0], r[1], r[2], r[3]}; }
+    float side = menuWide() ? 0 : 26.5f; if (menuLower() == 1) { q[n++] = {1, r[0], r[1], r[2], r[3]}; q[n++] = {0, 725, 0, 235, 141}; } else { q[n++] = {0, side, 0, 960 - 2 * side, 544}; if (r[2] > 0) q[n++] = {1, r[0], r[1], r[2], r[3]}; }
     sceGxmSetViewport(gCtx, 480, 480, 272, -272, 0.5f, 0.5f); sceGxmSetCullMode(gCtx, SCE_GXM_CULL_NONE); sceGxmSetFrontDepthFunc(gCtx, SCE_GXM_DEPTH_FUNC_ALWAYS); sceGxmSetFrontDepthWriteEnable(gCtx, SCE_GXM_DEPTH_WRITE_DISABLED); sceGxmSetVertexProgram(gCtx, gShowV); sceGxmSetFragmentProgram(gCtx, gShowF);
     for (int i = 0; i < n; i++) {
         float x0 = q[i].x / 480 - 1, x1 = (q[i].x + q[i].w) / 480 - 1, y0 = 1 - q[i].y / 272, y1 = 1 - (q[i].y + q[i].h) / 272; float* p = (float*)ring(64); u16* k = (u16*)ring(8); if (!p || !k) break;

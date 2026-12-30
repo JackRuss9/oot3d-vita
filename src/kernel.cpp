@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <atomic>
 
 enum Kind { THREAD, MUTEX, SEMAPHORE, EVENT, TIMER, MEMORY, ARBITER, SESSION, PROCESS, LIMIT };
 struct Thread;
@@ -74,6 +75,10 @@ static void wake() { // in the order of their priorities
 }
 void kernelSignal(Obj* e) { if (e) { e->count = 1; wake(); } }
 
+// What the chips' own threads have to say: heard by the program at its next call.
+static std::atomic<int> gPosted[16];
+void kernelPost(int what) { gPosted[what].fetch_add(1); hostWake(); }
+static void hear() { for (int i = 0; i < 16; i++) if (gPosted[i].load(std::memory_order_relaxed)) for (int n = gPosted[i].exchange(0); n-- > 0;) if (i < 7) gspInterrupt(i); else if (i == 7) servicesDspDone(); else hostHeard(i); }
 static Thread* best() {
     Thread* b = nullptr;
     for (Thread* t : gThreads) if (t->ready && !t->done && (!b || t->prio < b->prio || (t->prio == b->prio && t->order < b->order))) b = t;
@@ -97,7 +102,7 @@ static u64 nextTime() {
 static void enter(Thread* b) { ctrTls = b->tls; ctrStack = b->hostTop; }
 static void schedule(Thread* self) {
     Thread* b;
-    while (!(b = best())) { hostIdle(nextTime()); timeTo(hostTicks(nextTime())); }
+    while (!(b = best())) { hostIdle(nextTime()); hear(); timeTo(hostTicks(nextTime())); }
     if (b != gCurrent) { gCurrent = b; enter(b); gSwitches++; ctrSwitch(&self->sp, b->sp); }
 }
 static void block(Thread* t, s64 ns) {
@@ -130,8 +135,9 @@ void backtrace(u32* r) { u32* sp = (u32*)(uintptr_t)r[10]; printf("  from"); int
     for (int i = 0; i < 400 && k < 14 && sp + i < (u32*)(gStacks + kStacks * kStackSize); i++) { u32 v = sp[i] - (u32)(uintptr_t)gProgram.at; if (v > 4 && v < 0x3f9000 && !(v & 3) && (*(u32*)(gProgram.at + v - 4) >> 24 & 15) == 11) { printf(" %06x", v + 0x100000); k++; } }
     printf("\n"); }
 u32 ctrSvc(u32 n, u32* r) {
+    if (n >= 0x100) { gHooks[n - 0x100].run(r); return 0; }
     Thread* t = gCurrent; gTicks = hostTicks(gTicks + 300); gCalls[n & 63]++;
-    if (nextTime() <= gTicks) timeTo(gTicks);
+    hear(); if (nextTime() <= gTicks) timeTo(gTicks);
     if (gTrace > 1) printf("%06x [%2d] svc %02x %08x %08x %08x %08x %08x\n", site(r), (int)(std::find(gThreads.begin(), gThreads.end(), t) - gThreads.begin()), n, r[0], r[1], r[2], r[3], r[4]);
 #ifndef __vita__
     { static int at = -2, k; if (at == -2) at = getenv("CTR_AT") ? atoi(getenv("CTR_AT")) : -1;
@@ -199,7 +205,9 @@ u32 ctrSvc(u32 n, u32* r) {
     case 0x2D: { const char* name = (const char*)(uintptr_t)r[1]; Obj* o = serviceOpen(name); TRACE("port %s\n", name); r[1] = o ? kernelHandle(o) : 0; r[0] = o ? 0 : 0xD88007FA; break; }
     case 0x32: { Obj* o = kernelObject(r[0]);
         if (!o || o->kind != SESSION) { printf("request on %08x\n", r[0]); r[0] = 0xD8E007F7; break; }
-        serviceCall(o->service, o, (u32*)(t->tls + 0x80), t->tls); r[0] = 0; schedule(t); break; }
+        Obj* w = serviceCall(o->service, o, (u32*)(t->tls + 0x80), t->tls);
+        if (w && !available(w, t)) { t->wait = {w}; t->all = false; block(t, -1); } else if (w) take(w, t);
+        r[0] = 0; if (!w) schedule(t); break; }
     case 0x35: r[0] = 0; r[1] = 0x20; break;
     case 0x37: r[0] = 0; r[1] = (u32)(std::find(gThreads.begin(), gThreads.end(), t) - gThreads.begin()) + 1; break;
     case 0x38: { Obj* o = new Obj{LIMIT}; r[1] = kernelHandle(o); r[0] = 0; break; }

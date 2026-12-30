@@ -1,5 +1,6 @@
 // The console's services the program talks to.
 #include "ctr.h"
+#include "dsp.h"
 #include <string>
 #include <vector>
 #include <map>
@@ -17,16 +18,18 @@ extern u8* objectMemory(Obj*);
 u32 gPad; s16 gPadX, gPadY; bool gTouch; u16 gTouchX, gTouchY; int gLanguage = 5;
 const char* gSaves = "saves";
 
+static Obj* gPending; // what the caller has to wait for, when its answer is made elsewhere
+Obj* hostRead(int rom, void* p, u32 n, u64 at); // nullptr: done; or an event
 struct File { FILE* f; u64 base, size; bool write; int rom = -1; };
 #ifdef __vita__
 #include <psp2/io/fcntl.h>
 static int romOpen() { return sceIoOpen(gRom, SCE_O_RDONLY, 0); }
-static u32 romRead(int f, void* p, u32 n, u64 at) { int r = sceIoPread(f, p, n, at); return r < 0 ? 0 : (u32)r; }
+u32 romRead(int f, void* p, u32 n, u64 at) { int r = sceIoPread(f, p, n, at); return r < 0 ? 0 : (u32)r; }
 static void romClose(int f) { sceIoClose(f); }
 #else
 #include <fcntl.h>
 static int romOpen() { return open(gRom, O_RDONLY); }
-static u32 romRead(int f, void* p, u32 n, u64 at) { ssize_t r = pread64(f, p, n, (off64_t)at); return r < 0 ? 0 : (u32)r; }
+u32 romRead(int f, void* p, u32 n, u64 at) { ssize_t r = pread64(f, p, n, (off64_t)at); return r < 0 ? 0 : (u32)r; }
 static void romClose(int f) { close(f); }
 #endif
 static std::string path(const u32 type, u32 size, u32 at) {
@@ -53,7 +56,9 @@ void servicesVblank() {
     if (m) for (int s = 0; s < 2; s++) { u8* u = m + 0x200 + s * 0x40; if (u[1] & 1) { gpuSwap(s, (u32*)(u + 4 + (u[0] & 1) * 0x1C)); u[1] &= ~1; } }
     gpuVblank(); gspInterrupt(2); gspInterrupt(3);
 }
-void servicesDspFrame() { if (gDspOn) { kernelSignal(gDspEvents[2][2]); } }
+bool servicesDspOn() { return gDspOn; }
+void servicesDspDone() { if (gDspOn) kernelSignal(gDspEvents[2][2]); } // the program may give the next frame
+void servicesDspFrame() { if (gDspOn) hostDspFrame(); }
 void servicesHid() {
     hostInput();
     u8* m = gHidMemory ? objectMemory(gHidMemory) : nullptr; if (!m) return;
@@ -129,7 +134,7 @@ static void file(Obj* s, u32* c) {
     auto size = [&]() -> u64 { if (!x->write) return x->size; fseeko(x->f, 0, SEEK_END); return (u64)ftello(x->f); };
     switch (c[0] >> 16) {
     case 0x802: { u64 at = (u64)c[2] << 32 | c[1]; u32 n = c[3], d = c[4], p = c[5]; u64 z = size(); if (at >= z) n = 0; else if (at + n > z) n = (u32)(z - at);
-        u64 t0 = clockNow(); if (n && !x->write) n = romRead(x->rom, (void*)(uintptr_t)p, n, x->base + at); else if (n) { fseeko(x->f, x->base + at, SEEK_SET); n = (u32)fread((void*)(uintptr_t)p, 1, n, x->f); } gRead += n; gReadTime += clockNow() - t0; TRACE("file: read %x %x\n", (u32)at, n);
+        u64 t0 = clockNow(); if (n && !x->write) gPending = hostRead(x->rom, (void*)(uintptr_t)p, n, x->base + at); else if (n) { fseeko(x->f, x->base + at, SEEK_SET); n = (u32)fread((void*)(uintptr_t)p, 1, n, x->f); } gRead += n; gReadTime += clockNow() - t0; TRACE("file: read %x %x\n", (u32)at, n);
         done(c, 0x82); c[2] = n; c[3] = d; c[4] = p; break; }
     case 0x803: { u64 at = (u64)c[2] << 32 | c[1]; u32 n = c[3], d = c[5], p = c[6]; fseeko(x->f, at, SEEK_SET); n = (u32)fwrite((void*)(uintptr_t)p, 1, n, x->f); fflush(x->f); done(c, 0x82); c[2] = n; c[3] = d; c[4] = p; break; }
     case 0x804: { u64 z = size(); done(c, 0xC0); c[2] = (u32)z; c[3] = (u32)(z >> 32); break; }
@@ -149,7 +154,7 @@ static void dsp(u32* c, u8* tls) {
     case 0x15: if (c[1] < 3 && c[2] < 4) gDspEvents[c[1]][c[2]] = c[4] ? kernelObject(c[4]) : nullptr; done(c, 0x40); break;
     case 0x16: if (!gDspSemaphore) gDspSemaphore = kernelEvent("dsp", true); done(c, 0x42); c[2] = 0; c[3] = kernelHandle(gDspSemaphore); break;
     case 0x0D: { u32 ch = c[1]; const u8* p = (const u8*)(uintptr_t)c[4];
-        if (ch == 2) { TRACE("dsp: state %d\n", p[0]); if (p[0] == 0 || p[0] == 2) { gPipe[2].clear(); gPipe[2].push_back(15); gPipe[2].push_back(0); for (u16 a : areas) { gPipe[2].push_back(a & 255); gPipe[2].push_back(a >> 8); } gDspOn = true; kernelSignal(gDspEvents[2][2]); } else gDspOn = false; }
+        if (ch == 2) { TRACE("dsp: state %d\n", p[0]); if (p[0] == 0 || p[0] == 2) { gPipe[2].clear(); gPipe[2].push_back(15); gPipe[2].push_back(0); for (u16 a : areas) { gPipe[2].push_back(a & 255); gPipe[2].push_back(a >> 8); } dspReset(); gDspOn = true; kernelSignal(gDspEvents[2][2]); } else gDspOn = false; }
         done(c, 0x40); break; }
     case 0x10: { u32 ch = c[1] & 7, n = c[3] & 0xFFFF; auto& q = gPipe[ch]; if (q.size() < n) n = 0; memcpy((void*)(uintptr_t)st[1], q.data(), n); q.erase(q.begin(), q.begin() + n); done(c, 0x82); c[2] = n; c[3] = n << 14 | 2; c[4] = st[1]; break; }
     case 0x0C: { u32 a = c[1]; done(c, 0x80); c[2] = (u32)(uintptr_t)gDsp.at + 0x40000 + (a << 1); break; }
@@ -168,7 +173,8 @@ static void cfg(u32* c) {
     default: unknown(CFG, c);
     }
 }
-void serviceCall(int s, Obj* o, u32* c, u8* tls) {
+Obj* serviceCall(int s, Obj* o, u32* c, u8* tls) {
+    gPending = nullptr;
     if (gTrace && !(s == GSP && (c[0] >> 16 == 8 || c[0] >> 16 == 0xC)) && !(s == DSP && (c[0] >> 16 == 0x13 || c[0] >> 16 == 0x14)) && s != FILE_) printf("%s %08x %x %x %x %x\n", kShort[s], c[0], c[1], c[2], c[3], c[4]);
     switch (s) {
     case SRV: switch (c[0] >> 16) {
@@ -196,4 +202,5 @@ void serviceCall(int s, Obj* o, u32* c, u8* tls) {
     case IRRST: if (c[0] >> 16 == 1) { done(c, 0x43); c[2] = 0x04000000; c[3] = kernelHandle(newMemory("irrst", nullptr, 0x1000)); c[4] = kernelHandle(kernelEvent("irrst", false)); } else done(c, 0x40); break;
     default: unknown(s, c);
     }
+    return gPending;
 }

@@ -1,6 +1,7 @@
 // The program out of the player's own cartridge image, made ready to run here.
 #include "ctr.h"
 #include <vector>
+std::vector<Hook> gHooks; static u32* gStubNext;
 u32 gEntry, gStackSize; u64 gRomfs, gRomfsSize; const char* gRom;
 extern "C" void ctrSvcEntry();
 extern "C" u8* ctrTls;
@@ -8,7 +9,7 @@ enum FixKind { LINEAR_SIZE, LINEAR_LESS, LINEAR_FROM, LINEAR_TO, LINEAR_PHYS, VR
 struct Fix { u32 at; FixKind kind; };
 #include "table_eur.inc"
 static const u32 kBase = 0x100000, kData = 0x4F9000, kEnd = 0x5C6608; // (this program's)
-static u8* place(u32 a) { return a < kData ? gProgram.at + (a - kBase) : gData.at + (a - kData); }
+u8* place(u32 a) { return a < kData ? gProgram.at + (a - kBase) : gData.at + (a - kData); }
 static bool relocate() {
     u32 a = kBase - 4, n = 0;
     for (const u8* t = kTable; t < kTable + sizeof(kTable);) {
@@ -82,6 +83,12 @@ bool programLoad(const char* rom) {
         } else if ((w & 0x0FFF0FFF) == 0x0E070FBA && cond == 14) { code[i] = 0xF57FF05B; barriers++; }  // dmb
         else if ((w & 0x0FFF0FFF) == 0x0E070F9A && cond == 14) { code[i] = 0xF57FF04B; barriers++; }   // dsb
         else if ((w & 0x0FFF0FFF) == 0x0E070F95 && cond == 14) { code[i] = 0xF57FF06F; barriers++; }   // isb
+    }
+    gStubNext = stub;
+    for (size_t i = 0; i < gHooks.size(); i++) { // our own at the beginning of one of the program's functions
+        u32* at = (u32*)place(gHooks[i].at); u32 w = *at; u32* s = gStubNext;
+        if ((w & 0x0F000000) == 0x0A000000 || (w & 0x0F000000) == 0x0B000000 || (w & 0x000F0000) == 0x000F0000) { printf("no hook at %06x: %08x\n", gHooks[i].at, w); continue; }
+        *at = branch(14, at, s); s[0] = 0xE92D5000; s[1] = 0xE300C000 | (0x100 + i); s[2] = 0xE59FE00C; s[3] = 0xE12FFF3E; s[4] = 0xE8BD5000; s[5] = w; s[6] = branch(14, s + 6, at + 1); s[7] = (u32)(uintptr_t)&ctrSvcEntry; gStubNext += 8;
     }
     hostClear(gProgram.at, gProgram.size); hostClear(gStubs, 0x7000);
     gEntry = (u32)(uintptr_t)gProgram.at;

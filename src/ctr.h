@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t u64;
 typedef int16_t s16; typedef int32_t s32; typedef int64_t s64;
 
@@ -23,6 +24,10 @@ u32 toPhysical(const void* p);
 bool programLoad(const char* rom);
 extern u32 gEntry, gStackSize; extern u64 gRomfs, gRomfsSize; extern const char* gRom;
 
+struct Hook { u32 at; void (*run)(u32* r); }; // r0-r7, r12 of the program
+extern std::vector<Hook> gHooks;         // to be filled before programLoad
+u8* place(u32 address);                  // where an address of the program's own is here
+
 // kernel.cpp
 struct Obj;
 void kernelRun();
@@ -38,7 +43,7 @@ extern int gTrace;
 
 // services.cpp
 Obj* serviceOpen(const char* name);
-void serviceCall(int service, Obj* session, u32* cmd, u8* tls);
+Obj* serviceCall(int service, Obj* session, u32* cmd, u8* tls);
 void servicesVblank();
 void servicesDspFrame();
 void servicesHid();
@@ -57,3 +62,9 @@ void hostIdle(u64 until);                // no thread has anything to do before 
 void hostClear(void* p, u32 size);       // instructions were written
 void hostInput();                        // gPad and the rest are to be set
 void gpuTouched(const void* p, u32 size); // the program wrote there, for the GPU to read
+void hostDspFrame();                     // the time of another frame of the sound chip: then servicesDspDone
+bool servicesDspOn();
+void servicesDspDone();
+void hostWake();                         // from another thread: hostIdle is to return
+void kernelPost(int what);               // from another thread: 0-6 the GPU's interrupts, 7 the sound chip's, 8 on: hostHeard
+void hostHeard(int what);

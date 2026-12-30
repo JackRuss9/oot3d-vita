@@ -1,0 +1,44 @@
+// The settings, as in the other ports: D-pad right and Square. settings.txt in the game's folder is made with the
+// defaults at the first start and written when the menu closes. Drawn over the finished picture.
+#include "vita.h"
+#include "font8x16.h"
+#include <psp2/ctrl.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+struct Item { const char *key, *label; const char* const* names; int count, def, value; bool next; };
+static const char* const kLanguage[] = {"AUTO (THE CONSOLE'S)", "ENGLISH", "FRANCAIS", "DEUTSCH", "ITALIANO", "ESPANOL"};
+static const char* const kOnOff[] = {"OFF", "ON"}; static const char* const kShape[] = {"5:3 (THE 3DS'S)", "16:9 (WHOLE SCREEN)"};
+static const char* const kLower[] = {"SMALL, IN A CORNER", "LARGE", "HIDDEN"};
+enum { LANGUAGE, LOWER, SHAPE, FPS, COUNT };
+static Item gItems[COUNT] = {{"language", "LANGUAGE (NEXT START)", kLanguage, 6, 0, 0}, {"lower_screen", "LOWER SCREEN", kLower, 3, 0, 0}, {"screen", "SCREEN", kShape, 2, 1, 1}, {"show_fps", "SHOW FPS", kOnOff, 2, 0, 0}};
+static const char* kFile = "ux0:data/oot3d/settings.txt"; static volatile bool gOpen; static int gAt; static bool gChanged;
+int menuLanguage() { return gItems[LANGUAGE].value; } bool menuFps() { return gItems[FPS].value; } bool menuWide() { return gItems[SHAPE].value; } int menuLower() { return gItems[LOWER].value; }
+void menuSetLower(int v) { gItems[LOWER].value = v; gChanged = true; }
+void menuSave() {
+    FILE* f = fopen(kFile, "w"); if (!f) return; fprintf(f, "# Ocarina of Time 3D for the Vita\n");
+    for (const Item& i : gItems) { fprintf(f, "# %s:", i.label); for (int k = 0; k < i.count; k++) fprintf(f, " %d %s%s", k, i.names[k], k + 1 < i.count ? "," : ""); fprintf(f, " (default %d)\n%s=%d\n", i.def, i.key, i.value); } fclose(f); gChanged = false;
+}
+void menuLoad() {
+    FILE* f = fopen(kFile, "r"); if (f) { char b[256]; while (fgets(b, sizeof b, f)) { char* e = strchr(b, '='); if (b[0] == '#' || !e) continue; *e = 0; for (Item& i : gItems) if (!strcmp(i.key, b)) { int v = atoi(e + 1); if (v >= 0 && v < i.count) i.value = v; } } fclose(f); }
+    menuSave();
+}
+bool menuPad(uint32_t b) { // true: the pad is the menu's
+    static uint32_t was; uint32_t down = b & ~was; was = b; const uint32_t both = SCE_CTRL_RIGHT | SCE_CTRL_SQUARE; static bool held;
+    if (held) { if (b & both) return true; held = false; }
+    if (!gOpen) { if ((b & both) == both) { gOpen = held = true; return true; } if (gChanged && !b) menuSave(); return false; }
+    if (down & SCE_CTRL_DOWN) gAt = (gAt + 1) % COUNT; if (down & SCE_CTRL_UP) gAt = (gAt + COUNT - 1) % COUNT;
+    int d = down & (SCE_CTRL_RIGHT | SCE_CTRL_CROSS) ? 1 : down & SCE_CTRL_LEFT ? -1 : 0; if (d) { Item& i = gItems[gAt]; i.value = (i.value + d + i.count) % i.count; gChanged = true; }
+    if (down & (SCE_CTRL_CIRCLE | SCE_CTRL_START)) { gOpen = false; held = false; menuSave(); was = b; static bool wait; (void)wait; }
+    return true;
+}
+static void shade(uint32_t* p, int x, int y, int w, int h) { static uint32_t row[960]; for (int j = y; j < y + h; j++) { memcpy(row, p + j * 960 + x, w * 4); for (int i = 0; i < w; i++) row[i] = ((row[i] >> 2) & 0x3F3F3F) | 0xFF000000; memcpy(p + j * 960 + x, row, w * 4); } }
+void menuText(uint32_t* p, int x, int y, uint32_t c, const char* s) { for (; *s; s++, x += 10) if (*s > 32 && *s < 127) for (int j = 0; j < 16; j++) for (int i = 0; i < 8; i++) if (kFont[*s - 32][j] >> (7 - i) & 1) { p[(y + j) * 960 + x + i] = c; p[(y + j) * 960 + x + i + 1] = c; } }
+static volatile int gFps; void menuSetFps(int f) { gFps = f; }
+void menuDraw(void* at) { // by the display's thread
+    uint32_t* p = (uint32_t*)at; char b[128];
+    if (menuFps()) { snprintf(b, sizeof b, "%d FPS", gFps); shade(p, 0, 0, 80, 20); menuText(p, 6, 2, 0xFFFFFFFF, b); }
+    if (!gOpen) return; const int x = 130, y = 110, w = 700, h = 100 + COUNT * 26; shade(p, x, y, w, h);
+    menuText(p, x + 20, y + 14, 0xFFFFFFFF, "SETTINGS"); menuText(p, x + 20, y + h - 30, 0xFFC0C0C0, "UP, DOWN: CHOOSE   LEFT, RIGHT: CHANGE   CIRCLE: CLOSE");
+    for (int i = 0; i < COUNT; i++) { const Item& t = gItems[i]; int r = y + 46 + i * 26; uint32_t c = i == gAt ? 0xFFFFFFFF : 0xFFB0B0B0; if (i == gAt) menuText(p, x + 6, r, c, ">"); menuText(p, x + 20, r, c, t.label); menuText(p, x + 400, r, t.value == t.def ? (i == gAt ? 0xFFC0C0C0 : 0xFF909090) : 0xFF60E060, t.names[t.value]); }
+}

@@ -1,10 +1,14 @@
 #pragma once
 #include <cstdint>
-struct GpuTimes { uint32_t frames, draws, vertices, textures, textureUs, textureKb, compiled, compileUs, waitUs; };
-extern GpuTimes gGpu; extern int gView;
+struct GpuTimes { uint32_t frames, draws, vertices, textures, textureUs, textureKb, compiled, compileUs, waitUs, busyUs; }; extern GpuTimes gGpu;
+struct AudioTimes { uint32_t frames, us, voices, late, dry; }; extern AudioTimes gAudio;
 void say(const char* f, ...);
 [[noreturn]] void hostStop();
 void gpuInit();
 void gpuPresent();
 void gpuTransferred(int screen);
 void lowerScreen(float* xywh);
+void audioInit();
+// menu.cpp
+void menuLoad(); bool menuPad(uint32_t buttons); void menuDraw(void* picture); void menuText(uint32_t* p, int x, int y, uint32_t c, const char* s); void menuSetFps(int f);
+int menuLanguage(); int menuLower(); void menuSetLower(int v); bool menuFps(); bool menuWide();
