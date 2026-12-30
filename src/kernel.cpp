@@ -106,8 +106,10 @@ static void block(Thread* t, s64 ns) {
     schedule(t);
 }
 extern "C" void ctrBegin(); // asm: a new thread comes here with entry, arg and stack in r4-r6
-// The system below ends a program that calls it with a stack that is not its thread's: these are all inside of it.
-static const int kStacks = 48; static const u32 kStackSize = 64 * 1024; static u8* gStacks; static std::vector<int> gFree;
+// The Vita ends a program whose stack pointer is not in its thread's stack when it looks (in calls, and now and then): so
+// every thread's two stacks are inside of ours, below the calls' and above the program's own. The place the program
+// has for one is left empty; what it puts there for the thread to read is found by the argument.
+extern const int kStacks = 24; extern const u32 kStackSize = 128 * 1024; u8* gStacks; static std::vector<int> gFree;
 static Thread* newThread(u32 entry, u32 arg, u32 stack, int prio) {
     Thread* t = new Thread; t->kind = THREAD; t->entry = entry; t->arg = arg; t->stack = stack; t->prio = prio;
     int place = -1; // (one of a thread that is gone, or a new one)
@@ -115,16 +117,17 @@ static Thread* newThread(u32 entry, u32 arg, u32 stack, int prio) {
     if (place >= kStacks) { printf("too many threads\n"); hostEnd(6); }
     t->place = place; t->tls = gTls.at + 0x200 * place; memset(t->tls, 0, 0x200);
     gThreads.push_back(t); makeReady(t);
-    const u32 size = kStackSize; t->host = gStacks + size * place; t->hostTop = ((u32)(uintptr_t)t->host + size - 64) & ~15u;
+    const u32 size = kStackSize; t->host = gStacks + size * place; t->hostTop = ((u32)(uintptr_t)t->host + size / 2 - 64) & ~15u;
     u32* sp = (u32*)(uintptr_t)t->hostTop - 26; memset(sp, 0, 26 * 4); // d8-d15, r3-r11, lr
-    sp[17] = entry; sp[18] = arg; sp[19] = stack; sp[25] = (u32)(uintptr_t)&ctrBegin; t->sp = sp;
+    sp[17] = entry; sp[18] = arg; sp[19] = ((u32)(uintptr_t)t->host + size - 64) & ~15u; sp[25] = (u32)(uintptr_t)&ctrBegin; t->sp = sp;
     return t;
 }
 extern "C" void ctrDead(u32 pc, u32 lr) { printf("stopped: pc %08x lr %08x\n", pc, lr); hostEnd(3); }
 
 static u32 site(u32* r) { const u32* b = (const u32*)(uintptr_t)r[9] + 1; return (u32)(uintptr_t)(b + 2 + ((s32)(*b << 8) >> 8) - 1) - (u32)(uintptr_t)gProgram.at + 0x100000; }
+extern const int kStacks; extern const u32 kStackSize; extern u8* gStacks;
 void backtrace(u32* r) { u32* sp = (u32*)(uintptr_t)r[10]; printf("  from"); int k = 0; // (what looks like a way back)
-    for (int i = 0; i < 400 && k < 14 && (((uintptr_t)(sp + i) ^ (uintptr_t)gStackTop - 1) >> 20 || sp + i < (u32*)gStackTop) && ((uintptr_t)(sp + i) & 0xFFFFF); i++) { u32 v = sp[i] - (u32)(uintptr_t)gProgram.at; if (v > 4 && v < 0x3f9000 && !(v & 3) && (*(u32*)(gProgram.at + v - 4) >> 24 & 15) == 11) { printf(" %06x", v + 0x100000); k++; } }
+    for (int i = 0; i < 400 && k < 14 && sp + i < (u32*)(gStacks + kStacks * kStackSize); i++) { u32 v = sp[i] - (u32)(uintptr_t)gProgram.at; if (v > 4 && v < 0x3f9000 && !(v & 3) && (*(u32*)(gProgram.at + v - 4) >> 24 & 15) == 11) { printf(" %06x", v + 0x100000); k++; } }
     printf("\n"); }
 u32 ctrSvc(u32 n, u32* r) {
     Thread* t = gCurrent; gTicks = hostTicks(gTicks + 300); gCalls[n & 63]++;
@@ -134,6 +137,7 @@ u32 ctrSvc(u32 n, u32* r) {
     { static int at = -2, k; if (at == -2) at = getenv("CTR_AT") ? atoi(getenv("CTR_AT")) : -1;
       if (at >= 0 && n != 0x28 && t == gThreads[0] && k++ == at) { void keepState(); keepState(); hostEnd(0); } }
 #endif
+    if (r[10] - (u32)(uintptr_t)gStacks > kStacks * kStackSize) { printf("%06x: a stack elsewhere, %08x\n", site(r), r[10]); hostEnd(7); }
     if (gTrace > 2) backtrace(r);
     switch (n) {
     case 0x01: { // ControlMemory
