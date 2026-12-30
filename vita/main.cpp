@@ -66,7 +66,7 @@ int main() {
     sceIoMkdir("ux0:data", 0777); sceIoMkdir(DIR, 0777); for (const char* n : {"/log.txt", "/out.txt", "/oot3d_log.txt", "/oot3d_out.txt"}) sceIoRemove((std::string(DIR) + n).c_str());
     sceIoMkdir(DIR "/bench", 0777); sceIoRemove(DIR "/bench/system.dat"); for (int i = 0; i < 6; i++) { char n[64]; snprintf(n, sizeof n, DIR "/bench/save%02d.bin", i); sceIoRemove(n); }
     psvDebugScreenInit(); gLog = sceIoOpen(DIR "/oot3d_log.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777); freopen(DIR "/oot3d_out.txt", "w", stdout); setvbuf(stdout, nullptr, _IONBF, 0);
-    say("ctr-vita, test 2: the game's own code on the console, with no picture.\nIt plays by itself for some minutes and measures.\n\n");
+    say("ctr-vita, test 3: the game's own code on the console, with no picture.\nIt plays by itself for some minutes and measures.\n\n");
     static std::string rom = find(); if (rom.empty()) { say("No game: put your own copy (.3ds or .cci, decrypted) in " DIR "\n"); hostEnd(1); }
     say("game: %s\n", rom.c_str()); gSaves = DIR "/bench";
     if (!memoryInit()) { say("no memory\n"); hostEnd(2); }
