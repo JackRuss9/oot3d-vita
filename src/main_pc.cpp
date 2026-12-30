@@ -1,10 +1,12 @@
 #ifndef __vita__
 // On a PC, for looking at the program with no console: no picture; the GPU's work is listed or kept in a file.
 #include "ctr.h"
+#include "pica.h"
 #include <cstdlib>
 #include <unistd.h>
 #include <time.h>
 extern u64 gRead; extern u32 gPad;
+void rDraw(bool) {} void rFill(const u32*) {} void rTransfer(const u32*) {} void rCopy(const u32*) {}
 static int gFrame, gStop = 300, gDumpAt = -1; static FILE* gDump; static u64 gHash; static u32 gLists, gBytes, gKinds[8];
 static u64 hash(u64 h, const void* p, size_t n) { const u8* b = (const u8*)p; while (n--) h = (h ^ *b++) * 0x100000001b3ull; return h; }
 void keepState() {
@@ -14,6 +16,8 @@ void keepState() {
 void gpuCommand(const u32* c) {
     u32 k = c[0] & 0xFF; if (k < 8) gKinds[k]++;
     if (gDump) fwrite(c, 4, 8, gDump);
+    if (gDump) { u32 m[3] = {toPhysical((void*)(uintptr_t)c[1]), toPhysical((void*)(uintptr_t)c[2]), 0}; fwrite(m, 4, 3, gDump); }
+    if (k == 1) picaRun((const u32*)(uintptr_t)c[1], c[2] / 4);
     if (k == 0) { u8* to = (u8*)(uintptr_t)c[2]; memmove(to, (void*)(uintptr_t)c[1], c[3]); gspInterrupt(6); }
     else if (k == 1) { gLists++; gBytes += c[2]; gHash = hash(gHash, (void*)(uintptr_t)c[1], c[2]); if (gDump) fwrite((void*)(uintptr_t)c[1], 1, c[2], gDump); gspInterrupt(5); }
     else if (k == 2) { bool two = c[1] && c[4]; if (c[1] && !two) gspInterrupt(0); if (c[4]) gspInterrupt(two ? 0 : 1); }
@@ -31,8 +35,8 @@ void gpuSwap(int, const u32*) {}
 void gpuVblank() {
     if (gLists) { printf("%4d: %u lists %u bytes %016llx read %llu\n", gFrame, gLists, gBytes, (unsigned long long)gHash, (unsigned long long)gRead); fflush(stdout); }
     gLists = gBytes = 0; gHash = 0xcbf29ce484222325ull; gFrame++; monkey();
-    if (gDump) { fclose(gDump); gDump = nullptr; }
-    if (gFrame == gDumpAt) { gDump = fopen("frame.bin", "wb"); fwrite(gLinear.at, 1, gLinear.size, gDump); fwrite(gVram.at, 1, gVram.size, gDump); }
+    static int kept; if (gDump && ++kept == 2) { fclose(gDump); gDump = nullptr; kept = 0; } // (a frame is two of these)
+    if (gDumpAt > 0 && gFrame % gDumpAt == 0) { { char n[32]; snprintf(n, sizeof n, "frame%d.bin", gFrame); gDump = fopen(n, "wb"); } fwrite(gLinear.at, 1, gLinear.size, gDump); fwrite(gVram.at, 1, gVram.size, gDump); fwrite(&gPica, 1, sizeof gPica, gDump); }
     if (gFrame >= gStop) {
         keepState(); fflush(stdout); _exit(0); }
 }
