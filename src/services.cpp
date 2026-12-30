@@ -60,11 +60,11 @@ void servicesVblank() {
 bool servicesDspOn() { return gDspOn; }
 void servicesDspDone() { if (gDspOn) kernelSignal(gDspEvents[2][2]); } // the program may give the next frame
 void servicesDspFrame() { if (gDspOn) hostDspFrame(); }
-static void clock() { // the shared page: the hour, and when it was that hour (twice: the program takes one or the other by the count)
+static void sharedClock() { // the shared page: the hour, and when it was that hour (twice: the program takes one or the other by the count)
     u64 t[4] = {hostClock(), kernelTicks(), 268111856, 0}; memcpy(gSharedPage + 0x20, t, 32); memcpy(gSharedPage + 0x40, t, 32); ++*(u32*)gSharedPage;
 }
 void servicesHid() {
-    static u32 often; if (often++ % 250 == 0) clock();
+    static u32 often; if (often++ % 250 == 0) sharedClock();
     hostInput();
     u8* m = gHidMemory ? objectMemory(gHidMemory) : nullptr; if (!m) return;
     static u32 n; u32 i = n++ & 7; u32* e = (u32*)(m + 0x28 + i * 16); u32* p = (u32*)(m + 0x28 + ((i + 7) & 7) * 16);
