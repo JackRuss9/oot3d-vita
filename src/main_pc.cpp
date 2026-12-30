@@ -1,3 +1,5 @@
+#include <functional>
+#include <cmath>
 #ifndef __vita__
 // On a PC, for looking at the program with no console: no picture; the GPU's work is listed or kept in a file.
 #include "ctr.h"
@@ -11,6 +13,7 @@ extern u64 gRead; extern u32 gPad;
 #include <map>
 static std::map<u64, std::string> gRecipes; static FILE* gList; static int gScene = -1;
 int devTexture(int old, int, int, int, const u32* const*) { static int n; return old < 0 ? n++ : old; }
+int devAlpha(int old, int w, int h, int l, const u8*, bool) { return devTexture(old, w, h, l, nullptr); }
 void devDrop(int) {}
 int devFog(int old, const float*) { return old < 0 ? 0 : old; }
 void devDraw(const Draw&) { if (gList) for (bool v : {true, false}) { const Recipe& q = recipeNow(v); if (!gRecipes.count(q.key)) { std::string l = recipeLine(q); gRecipes[q.key] = l; fprintf(gList, "%s # %d\n", l.c_str(), gScene); fflush(gList); } } }
@@ -82,6 +85,12 @@ static void fault(int, siginfo_t* i, void* c) {
     u32 f[11] = {}; f[10] = m.arm_sp; if (m.arm_sp) backtrace(f); fflush(stdout); _exit(9);
 }
 u64 hostTicks(u64 t) { return t; }
+bool hostMotion(float* g, float* a) { // TURN=from:to:left:up[:lean] degrees a second, and how far from lying flat the console is held
+    static float v[5] = {0, 0, 0, 0, 40}, up[3]; static bool first = true; static u64 last; if (first) { first = false; if (getenv("TURN")) sscanf(getenv("TURN"), "%f:%f:%f:%f:%f", v, v + 1, v + 2, v + 3, v + 4); up[1] = sinf(v[4] / 57.29578f); up[2] = cosf(v[4] / 57.29578f); last = kernelTicks(); }
+    float dt = (kernelTicks() - last) / 268111856.f; last = kernelTicks(); bool on = gFrame >= v[0] && gFrame < v[1]; float k = on ? sinf(3.14159f * (gFrame - v[0]) / (v[1] - v[0])) / 57.29578f : 0; static u32 r = 1; for (int i = 0; i < 3; i++) { r = r * 1103515245 + 12345; g[i] = up[i] * v[2] * k + ((r >> 16 & 255) - 127.5f) * 0.0001f; } g[0] += v[3] * k; // (as a hand does it: a perfectly even turn is taken for a fault of the sensor)
+    float c[3] = {g[1] * up[2] - g[2] * up[1], g[2] * up[0] - g[0] * up[2], g[0] * up[1] - g[1] * up[0]}, n = 0; for (int i = 0; i < 3; i++) { up[i] -= c[i] * dt; n += up[i] * up[i]; } n = sqrtf(n); for (int i = 0; i < 3; i++) a[i] = up[i] /= n; return true;
+}
+Obj* hostLater(std::function<void()> work) { work(); return nullptr; }
 u64 hostClock() { return 4007622840000ull + kernelTicks() / 268112; } // (always the same day: what is played is always alike)
 void hostIdle(u64) {}
 void hostWake() {}

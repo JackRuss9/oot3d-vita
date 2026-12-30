@@ -29,6 +29,8 @@ void renderFrame();                            // a frame ends
 void renderTouched(u32 pa, u32 size);          // the program wrote there
 // a device
 int devTexture(int old, int w, int h, int levels, const u32* const* rgba);
+int devAlpha(int old, int w, int h, int levels, const u8* tiles, bool four); // the same with only an alpha (of four bits or eight), in the PICA's own order
+void decodeTexture(const u8* p, u32 format, u32 w, u32 h, u32* out);
 void devDrop(int texture);                     // it is not needed any more: its number may be given again
 int devFog(int old, const float* v129);
 void devDraw(const Draw& d);

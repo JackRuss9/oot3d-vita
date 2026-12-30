@@ -156,6 +156,22 @@ int devTexture(int old, int w, int h, int levels, const u32* const* q) {
     int e = sceGxmTextureInitSwizzled(&x.t, x.data, SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR, w, h, levels > 1 ? levels : 0); if (e < 0) say("texture %dx%d %d: %08x\n", w, h, levels, e);
     gGpu.textures++; gGpu.textureUs += (u32)(sceKernelGetProcessTimeWide() - t0); gGpu.textureKb = gTexBytes >> 10; return old;
 }
+int devAlpha(int old, int w, int h, int levels, const u8* p, bool four) { // one byte each. A block of 8x8 is in the same order here but for x and y, which change places
+    u64 t0 = sceKernelGetProcessTimeWide(); if (old < 0 && !gFreeTex.empty()) { old = gFreeTex.back(); gFreeTex.pop_back(); } if (old < 0) { old = (int)gTex.size(); gTex.push_back(Tex()); gTex[old].data = nullptr; }
+    { Tex& x = gTex[old]; if (x.data) { gGone.push_back({x.data, gFrameNo}); gTexBytes -= x.size; x.data = nullptr; } } u32 size = 0; for (int l = 0; l < levels; l++) size += (w >> l) * (h >> l);
+    void* data = arena(size); Tex& x = gTex[old]; x.data = data; x.size = data ? size : 0; if (!data) return old; gTexBytes += size; u8* o = (u8*)data; static u8 turn[64]; if (!turn[1]) for (int i = 0; i < 64; i++) turn[i] = (u8)((i & 0x15) << 1 | (i & 0x2A) >> 1);
+    for (int l = 0; l < levels; l++) {
+        u32 W = w >> l, H = h >> l, m = std::min(W, H), bits = 0; while ((1u << bits) < m) bits++; u8 b[64];
+        for (u32 y = 0; y < H; y += 8) { u32 k = spread(y & (m - 1)) | (H > W ? (y >> bits) << (2 * bits) : 0);
+            for (u32 c = 0; c < W; c += 8) {
+                if (four) for (int i = 0; i < 32; i++) { u32 v = *p++; b[turn[i * 2]] = (u8)((v & 15) * 17); b[turn[i * 2 + 1]] = (u8)((v >> 4) * 17); } else for (int i = 0; i < 64; i++) b[turn[i]] = *p++;
+                memcpy(o + (k | spread(c & (m - 1)) << 1 | (W > H ? (c >> bits) << (2 * bits) : 0)), b, 64);
+            } }
+        o += W * H;
+    }
+    int e = sceGxmTextureInitSwizzled(&x.t, x.data, SCE_GXM_TEXTURE_FORMAT_U8_R000, w, h, levels > 1 ? levels : 0); if (e < 0) say("texture (alpha) %dx%d %d: %08x\n", w, h, levels, e);
+    gGpu.textures++; gGpu.textureUs += (u32)(sceKernelGetProcessTimeWide() - t0); gGpu.textureKb = gTexBytes >> 10; return old;
+}
 static u16 half(float f) { u32 v; memcpy(&v, &f, 4); int e = (int)(v >> 23 & 255) - 112; if (e <= 0) return 0; return (u16)((v >> 16 & 0x8000) | e << 10 | (v >> 13 & 0x3FF)); }
 int devFog(int old, const float* v) { // (a new one each time: the GPU may be reading the last)
     if (old < 0) { old = (int)gTex.size(); gTex.push_back(Tex()); gTex[old].data = nullptr; } Tex& x = gTex[old]; if (x.data) { gGone.push_back({x.data, gFrameNo}); gTexBytes -= x.size; }

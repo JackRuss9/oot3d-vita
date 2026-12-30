@@ -8,7 +8,8 @@
 static u64 hash(const void* p, size_t n, u64 h) { const u32* w = (const u32*)p; for (n /= 4; n--;) { h = (h ^ *w++) * 0x9E3779B97F4A7C15ull; h ^= h >> 29; } return h; }
 
 // ---- textures
-struct Texture { u32 at, size, w, h, format, levels; int id; u64 hash; u32 seen, checked; };
+struct Big { int id; u32 seen, refs, bytes; }; static std::unordered_map<u64, Big> gBig; // the large ones, by what is in them: the program has the same font at two places, and again each time it opens a menu
+struct Texture { u32 at, size, w, h, format, levels; int id; u64 hash; u32 seen, checked; Big* big; u64 bigKey; u32 changed; };
 static std::unordered_map<u64, Texture> gTextures; static u32 gFrame = 1, gTouch = 1;
 struct Touched { u32 at, end, when; }; static std::vector<Touched> gTouched;
 void renderTouched(u32 pa, u32 size) { gTouch++; if (gTouched.size() > 256) gTouched.erase(gTouched.begin(), gTouched.begin() + 128), gTouched[0] = {0, ~0u, gTouch}; if (!gTouched.empty() && gTouched.back().at <= pa && gTouched.back().end >= pa + size) { gTouched.back().when = gTouch; return; } gTouched.push_back({pa, pa + size, gTouch}); }
@@ -26,7 +27,7 @@ static void etc1(u64 v, const u8* alpha, u32* out, u32 pitch) {
     u64 a = ~0ull; if (alpha) memcpy(&a, alpha, 8);
     for (int x = 0; x < 4; x++) for (int y = 0; y < 4; y++) { int i = x * 4 + y; u32 k = (u32)(v >> i & 1) | (u32)(v >> (i + 16) & 1) << 1; out[y * pitch + x] = pal[(flip ? y : x) >= 2][k] | ((u32)(a >> (4 * i) & 15) * 17) << 24; }
 }
-static void decode(const u8* p, u32 format, u32 w, u32 h, u32* out) {
+void decodeTexture(const u8* p, u32 format, u32 w, u32 h, u32* out) {
     static u8 kMx[64], kMy[64]; static bool made; if (!made) { for (int i = 0; i < 64; i++) { kMx[i] = (i & 1) | (i >> 1 & 2) | (i >> 2 & 4); kMy[i] = (i >> 1 & 1) | (i >> 2 & 2) | (i >> 3 & 4); } made = true; }
     for (u32 ty = 0; ty < h; ty += 8) for (u32 tx = 0; tx < w; tx += 8) {
         u32* o = out + ty * w + tx;
@@ -59,16 +60,35 @@ static int texture(u32 at, u32 w, u32 h, u32 format, u32 levels) {
     const u8* p = physical(at); if (!p || !physical(at + size - 1)) return -1;
     u64 key = (u64)at << 32 | (u64)(w / 8) << 20 | (h / 8) << 8 | format << 4 | levels; auto it = gTextures.find(key);
     if (it != gTextures.end()) {
-        Texture& t = it->second; t.seen = gFrame; if (t.checked == gTouch || !touchedSince(at, size, t.checked)) { t.checked = gTouch; return t.id; }
+        Texture& t = it->second; t.seen = gFrame; if (t.big) t.big->seen = gFrame; if (t.checked == gTouch || !touchedSince(at, size, t.checked)) { t.checked = gTouch; return t.id; }
         t.checked = gTouch; u64 x = hash(p, size, 1); if (x == t.hash) return t.id; t.hash = x;
-    } else { Texture t = {at, size, w, h, format, levels, -1, hash(p, size, 1), gFrame, gTouch}; it = gTextures.emplace(key, t).first; }
-    static std::vector<u32> px[8]; const u32* q[8];
-    for (u32 l = 0; l < levels; l++) { px[l].resize((w >> l) * (h >> l)); decode(p, format, w >> l, h >> l, px[l].data()); p += (w >> l) * (h >> l) * kBits[format] / 8; q[l] = px[l].data(); }
-    return it->second.id = devTexture(it->second.id, w, h, levels, q);
+    } else { Texture t = {at, size, w, h, format, levels, -1, hash(p, size, 1), gFrame, gTouch, nullptr, 0, 0}; it = gTextures.emplace(key, t).first; }
+    Texture& t = it->second; const bool big = w * h >= 65536; u64 bk = 0;
+    if (big) {
+        u32 k[5] = {w, h, format, levels, 0}; bk = hash(k, sizeof k, t.hash); bool often = t.big && t.changed && gFrame - t.changed < 120; t.changed = gFrame;
+        if (t.big) { if (!--t.big->refs && often) gBig.erase(t.bigKey); else t.id = -1; t.big = nullptr; } // (one that changes all the time keeps its place)
+        auto b = gBig.find(bk); if (b != gBig.end()) { if (t.id >= 0) devDrop(t.id); t.big = &b->second; t.bigKey = bk; t.big->refs++; t.big->seen = gFrame; return t.id = t.big->id; }
+    }
+    if (format == 8 || format == 11) t.id = devAlpha(t.id, w, h, levels, p, format == 11);
+    else {
+        static std::vector<u32> px[8]; const u32* q[8];
+        for (u32 l = 0; l < levels; l++) { px[l].resize((w >> l) * (h >> l)); decodeTexture(p, format, w >> l, h >> l, px[l].data()); p += (w >> l) * (h >> l) * kBits[format] / 8; q[l] = px[l].data(); }
+        t.id = devTexture(t.id, w, h, levels, q);
+    }
+    if (big) { u32 bytes = 0; for (u32 l = 0; l < levels; l++) bytes += (w >> l) * (h >> l) * (format == 8 || format == 11 ? 1 : 4); t.big = &(gBig[bk] = {t.id, gFrame, 1, bytes}); t.bigKey = bk; }
+    return t.id;
 }
 void renderFree(u32 age, u32 bytes) {
-    std::vector<std::pair<u32, u64>> old; for (auto& t : gTextures) if (t.second.id >= 0 && t.second.seen + age <= gFrame) old.push_back({t.second.seen, t.first}); std::sort(old.begin(), old.end()); u64 done = 0;
-    for (auto& o : old) { if (done >= bytes) break; Texture& t = gTextures[o.second]; for (u32 l = 0; l < t.levels; l++) done += (t.w >> l) * (t.h >> l) * 4; devDrop(t.id); gTextures.erase(o.second); }
+    struct Old { u32 seen; u64 key; bool big; }; std::vector<Old> old; u64 done = 0;
+    for (auto& t : gTextures) if (!t.second.big && t.second.id >= 0 && t.second.seen + age <= gFrame) old.push_back({t.second.seen, t.first, false});
+    for (auto& b : gBig) if (b.second.seen + age <= gFrame) old.push_back({b.second.seen, b.first, true});
+    std::sort(old.begin(), old.end(), [](const Old& a, const Old& b) { return a.seen < b.seen; });
+    for (auto& o : old) {
+        if (done >= bytes) break;
+        if (!o.big) { Texture& t = gTextures[o.key]; for (u32 l = 0; l < t.levels; l++) done += (t.w >> l) * (t.h >> l) * (t.format == 8 || t.format == 11 ? 1 : 4); devDrop(t.id); gTextures.erase(o.key); continue; }
+        Big& b = gBig[o.key]; done += b.bytes; devDrop(b.id); for (auto i = gTextures.begin(); i != gTextures.end();) if (i->second.big == &b) i = gTextures.erase(i); else ++i;
+        gBig.erase(o.key);
+    }
 }
 void renderFrame() { gFrame++; }
 

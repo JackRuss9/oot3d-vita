@@ -30,6 +30,9 @@ finds around itself.
 The files of the cartridge, saves, buttons, the screens' queue, the settings, the
 sound chip's door, and `ir:rst` (the New 3DS's second stick, ZL and ZR).
 
+The gyroscope and the accelerometer are the Vita's, turned to the 3DS's axes, at the 3DS's hundred
+readings a second. Saves are written by another thread: only the program's thread that asked waits.
+
 ## The picture (`src/pica.cpp`, `src/render.cpp`, `src/shader.cpp`, `vita/gxm.cpp`)
 
 - The game writes lists of commands for the PICA200. They are read, and each draw is
@@ -44,6 +47,8 @@ sound chip's door, and `ir:rst` (the New 3DS's second stick, ZL and ZR).
   big number.
 - A blend by a constant alpha, which GXM does not have, is made by giving that alpha to the
   colour.
+- Large textures are kept by what is in them, because the program has the same font at two places
+  and loads it again with each menu. Those with only an alpha take one byte for each point.
 - Textures live in 77 MB of video memory. Those not used lately are given up when it is 80 % full.
 
 ## The sound (`src/dsp.cpp`, `vita/audio.cpp`)

@@ -12,13 +12,13 @@ static const char* const kLanguage[] = {"AUTO (THE CONSOLE'S)", "ENGLISH", "FRAN
 static const char* const kOnOff[] = {"OFF", "ON"}; static const char* const kShape[] = {"5:3 (THE 3DS'S)", "16:9 (WHOLE SCREEN)"};
 static const char* const kLower[] = {"SMALL, IN A CORNER", "LARGE", "HIDDEN"};
 static const char* const kTouch[] = {"OFF", "FRONT TOUCH: LEFT, RIGHT", "REAR TOUCH: LEFT, RIGHT", "FRONT AND REAR TOUCH"};
-enum { LANGUAGE, LOWER, SHAPE, FPS, SINGLE, TRIGGERS, COUNT };
-static Item gItems[COUNT] = {{"language", "LANGUAGE (NEXT START)", kLanguage, 6, 0, 0}, {"lower_screen", "LOWER SCREEN", kLower, 3, 0, 0}, {"screen", "SCREEN", kShape, 2, 1, 1}, {"show_fps", "SHOW FPS", kOnOff, 2, 0, 0}, {"single_screen", "SINGLE SCREEN MOD (NEXT START)", kOnOff, 2, 1, 1}, {"zl_zr", "ZL AND ZR", kTouch, 4, 3, 3}};
+enum { GYRO, LANGUAGE, LOWER, SHAPE, FPS, SINGLE, TRIGGERS, COUNT };
+static Item gItems[COUNT] = {{"gyroscope", "GYROSCOPE", kOnOff, 2, 1, 1}, {"language", "LANGUAGE (NEXT START)", kLanguage, 6, 0, 0}, {"lower_screen", "LOWER SCREEN", kLower, 3, 0, 0}, {"screen", "SCREEN", kShape, 2, 1, 1}, {"show_fps", "SHOW FPS", kOnOff, 2, 0, 0}, {"single_screen", "SINGLE SCREEN MOD (NEXT START)", kOnOff, 2, 1, 1}, {"zl_zr", "ZL AND ZR", kTouch, 4, 3, 3}};
 static const char* kFile = "ux0:data/oot3d/settings.txt"; static volatile bool gOpen; static int gAt; static bool gChanged;
-int menuLanguage() { return gItems[LANGUAGE].value; } bool menuFps() { return gItems[FPS].value; } bool menuWide() { return gItems[SHAPE].value; } int menuLower() { return gModOn ? 2 : gItems[LOWER].value; } bool menuSingle() { return gItems[SINGLE].value; } int menuTriggers() { return gItems[TRIGGERS].value; }
+int menuLanguage() { return gItems[LANGUAGE].value; } bool menuFps() { return gItems[FPS].value; } bool menuWide() { return gItems[SHAPE].value; } int menuLower() { return gModOn ? 2 : gItems[LOWER].value; } bool menuGyro() { return gItems[GYRO].value; } bool menuSingle() { return gItems[SINGLE].value; } int menuTriggers() { return gItems[TRIGGERS].value; }
 void menuSetLower(int v) { gItems[LOWER].value = v; gChanged = true; }
 void menuSave() {
-    FILE* f = fopen(kFile, "w"); if (!f) return; fprintf(f, "# Ocarina of Time 3D for the Vita\nversion=10\n");
+    FILE* f = fopen(kFile, "w"); if (!f) return; fprintf(f, "# Ocarina of Time 3D for the Vita\nversion=11\n");
     for (const Item& i : gItems) { fprintf(f, "# %s:", i.label); for (int k = 0; k < i.count; k++) fprintf(f, " %d %s%s", k, i.names[k], k + 1 < i.count ? "," : ""); fprintf(f, " (default %d)\n%s=%d\n", i.def, i.key, i.value); } fclose(f); gChanged = false;
 }
 void menuLoad() {

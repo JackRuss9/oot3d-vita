@@ -57,6 +57,7 @@ void gpuVblank();
 void gspInterrupt(int id);
 
 // main_*.cpp: what is below
+bool hostMotion(float* turn, float* up);  // the sensors: x to the right, y up, z out of the screen; radians a second, and what is up (one long when still)
 u64 hostClock();                         // the date and hour of the place, in thousandths of a second since 1900
 u64 hostTicks(u64 atLeast);              // the time now; with a time of the program's own, what is given
 void hostIdle(u64 until);                // no thread has anything to do before then

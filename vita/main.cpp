@@ -1,5 +1,8 @@
 // On the console.
 #include "../src/ctr.h"
+#include <psp2/motion.h>
+#include <functional>
+#include <cmath>
 #include <psp2/rtc.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
@@ -28,6 +31,15 @@ void say(const char* f, ...) { char b[512]; va_list a; va_start(a, f); int n = v
     if (gLog >= 0) sceIoWrite(gLog, b, n); memcpy(gLast, b, sizeof b); if (gText) psvDebugScreenPrintf("%s", b); }
 static u64 now() { return sceKernelGetProcessTimeWide(); }
 static u64 gIdleUs; static SceUID gWake;
+bool hostMotion(float* g, float* a) { // the mean of the readings since the last time
+    static bool on; static unsigned counter; static float turn[3], up[3] = {0, 0, 1}, sign; if (!menuGyro()) return false; if (!on) { on = true; sceMotionStartSampling(); sceMotionMagnetometerOff(); say("gyroscope: on\n"); }
+    static SceMotionSensorState s[16]; if (sceMotionGetSensorState(s, 16) >= 0) {
+        float t[3] = {}, u[3] = {}; int n = 0; unsigned newest = counter;
+        for (auto& x : s) { if (counter && (int)(x.counter - counter) <= 0) continue; if (!n || (int)(x.counter - newest) > 0) newest = x.counter; t[0] += x.gyro.x; t[1] += x.gyro.y; t[2] += x.gyro.z; u[0] += x.accelerometer.x; u[1] += x.accelerometer.y; u[2] += x.accelerometer.z; n++; }
+        if (n) { counter = newest; if (sign == 0 && fabsf(u[1] + u[2]) > 0.5f * n) sign = u[1] + u[2] < 0 ? -1.f : 1.f; /* (nobody begins with the console upside down) */ for (int i = 0; i < 3; i++) { turn[i] = t[i] / n; if (sign != 0) up[i] = u[i] / n * sign; } }
+    }
+    for (int i = 0; i < 3; i++) { g[i] = turn[i]; a[i] = up[i]; } return true;
+}
 u64 hostClock() {
     SceDateTime d; if (sceRtcGetCurrentClockLocalTime(&d) < 0) return 0; int y = d.year, m = d.month; if (m < 3) { y--; m += 12; } // (days since 1 March of the year 0, then since 1900)
     s64 days = 365ll * y + y / 4 - y / 100 + y / 400 + (153 * (m - 3) + 2) / 5 + d.day - 1 - 693901; return (u64)(((days * 24 + d.hour) * 60 + d.minute) * 60 + d.second) * 1000 + d.microsecond / 1000;
@@ -40,12 +52,16 @@ void hostEnd(int why) { fflush(stdout); say("the program ended: %d\n", why); hos
 void hostClear(void* p, u32 n) { int r = sceKernelSyncVMDomain(gCodeBlock, p, n); if (r < 0) printf("sync: %08x\n", r); }
 
 // the game's files, read by a thread of its own: only the program's thread that asked waits
-struct Read { int rom; void* p; u32 n; u64 at; Obj* event; volatile bool done, used; }; static Read gReads[16]; static SceUID gReadGo; static std::atomic<u32> gReadIn, gReadOut;
+struct Read { int rom; void* p; u32 n; u64 at; Obj* event; volatile bool done, used; std::function<void()> work; }; static Read gReads[16]; static SceUID gReadGo; static std::atomic<u32> gReadIn, gReadOut;
 u32 romRead(int f, void* p, u32 n, u64 at);
-static int reader(SceSize, void*) { sceKernelOpenVMDomain(); /* (the mod reads into its own memory, next to its instructions) */ for (;;) { sceKernelWaitSema(gReadGo, 1, nullptr); Read& r = gReads[gReadOut++ % 16]; romRead(r.rom, r.p, r.n, r.at); r.done = true; kernelPost(8); } return 0; }
+static int reader(SceSize, void*) { sceKernelOpenVMDomain(); /* (the mod reads into its own memory, next to its instructions) */ for (;;) { sceKernelWaitSema(gReadGo, 1, nullptr); Read& r = gReads[gReadOut++ % 16]; if (r.work) { u64 t = now(); r.work(); r.work = nullptr; u32 ms = (u32)((now() - t) / 1000); if (ms > 15) say("saving: %u ms (the game does not wait)\n", ms); } else romRead(r.rom, r.p, r.n, r.at); r.done = true; kernelPost(8); } return 0; }
 Obj* hostRead(int rom, void* p, u32 n, u64 at) {
     Read& r = gReads[gReadIn % 16]; if (r.used) { romRead(rom, p, n, at); return nullptr; } if (!r.event) r.event = kernelEvent("read", false); kernelClear(r.event);
     r.rom = rom; r.p = p; r.n = n; r.at = at; r.done = false; r.used = true; gReadIn++; sceKernelSignalSema(gReadGo, 1); return r.event;
+}
+Obj* hostLater(std::function<void()> work) {
+    Read& r = gReads[gReadIn % 16]; if (r.used) { work(); return nullptr; } if (!r.event) r.event = kernelEvent("read", false); kernelClear(r.event);
+    r.work = work; r.done = false; r.used = true; gReadIn++; sceKernelSignalSema(gReadGo, 1); return r.event;
 }
 void hostHeard(int) { for (Read& r : gReads) if (r.used && r.done) { r.used = false; kernelSignal(r.event); } }
 
@@ -100,6 +116,7 @@ static void modOptions() { // the mod's own options, if it has none yet: as it m
     const char* p = DIR "/saves/modopts.dat"; SceIoStat st; if (sceIoGetstat(p, &st) >= 0) return; u8 d[448] = {'R', 'L', 'G', 2, 4, 1, 1, 2, 3, 4, 1, 2, 0, 0, 1, 1, 4, 1}; if (menuWide()) d[0x1D] = 0xA0;
     SceUID f = sceIoOpen(p, SCE_O_WRONLY | SCE_O_CREAT, 0777); if (f >= 0) { sceIoWrite(f, d, sizeof d); sceIoClose(f); }
 }
+extern "C" __attribute__((used)) const char kRoom[0x300] = "room"; // vita-elf-create puts its tables between the last of the instructions and the next page: if it says there is no place, change this size
 static std::string find() {
     SceUID d = sceIoDopen(DIR); std::string r; if (d < 0) return r; SceIoDirent e;
     for (memset(&e, 0, sizeof e); r.empty() && sceIoDread(d, &e) > 0; memset(&e, 0, sizeof e)) { std::string n = e.d_name; if (n.size() > 4) { std::string x = n.substr(n.size() - 4); for (char& c : x) c = (char)tolower(c); if (x == ".3ds" || x == ".cci" || x == ".cxi") r = std::string(DIR "/") + n; } }
@@ -109,7 +126,7 @@ int main() {
     scePowerSetArmClockFrequency(444); scePowerSetBusClockFrequency(222); scePowerSetGpuClockFrequency(222); scePowerSetGpuXbarClockFrequency(166);
     sceIoMkdir("ux0:data", 0777); sceIoMkdir(DIR, 0777); for (const char* n : {"/log.txt", "/out.txt", "/oot3d_log.txt", "/oot3d_out.txt"}) sceIoRemove((std::string(DIR) + n).c_str());
     psvDebugScreenInit(); gLog = sceIoOpen(DIR "/oot3d_log.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777); freopen(DIR "/oot3d_out.txt", "w", stdout); setvbuf(stdout, nullptr, _IONBF, 0);
-    say("ctr-vita, v0.10\n\n");
+    say("ctr-vita, v0.11\n\n");
     static std::string rom = find(); if (rom.empty()) { say("No game: put your own copy (.3ds or .cci, decrypted) in " DIR "\n"); hostEnd(1); }
     say("game: %s\n", rom.c_str()); gSaves = DIR "/saves";
     if (!memoryInit()) { say("no memory\n"); hostEnd(2); }

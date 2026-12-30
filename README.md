@@ -82,6 +82,7 @@ Then, in the game:
 | START, SELECT, D-pad | the same |
 | Right stick | with the mod: C-stick (camera). Without it: changes the lower screen |
 | Rear touch or front touch, left and right half | with the mod: ZL and ZR. Without it, the front one touches the lower screen |
+| Moving the console | aims in first person (bow, slingshot, hookshot, looking around), as on the 3DS. The game's own *Options* have it too |
 | **D-pad right + Square** | Settings |
 
 ## Settings
@@ -91,6 +92,7 @@ Opened with **D-pad right + Square**, and kept in
 
 | Setting | Values | Default |
 | --- | --- | --- |
+| Gyroscope | off, on | on |
 | Language (next start) | Auto (the console's), English, French, German, Italian, Spanish | Auto |
 | Lower screen (without the mod) | small, large, hidden | small |
 | Screen | 5:3, 16:9 | 16:9 |
@@ -109,7 +111,7 @@ Saved games are in `ux0:data/oot3d/saves/`.
   crashes and missing graphics programs. (One visit as a child that the game never
   makes ends the program, in its original place too.)
 
-Known gaps: there is no 3D effect, gyroscope or StreetPass.
+Known gaps: there is no 3D effect or StreetPass.
 
 If something fails, the files that help are `oot3d_log.txt`, `oot3d_out.txt`
 and `oot3d_new_shaders.txt`, all in `ux0:data/oot3d/`.

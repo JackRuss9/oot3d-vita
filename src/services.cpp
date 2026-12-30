@@ -1,3 +1,4 @@
+#include <functional>
 // The console's services the program talks to.
 #include "ctr.h"
 #include "dsp.h"
@@ -21,6 +22,7 @@ const char* gSaves = "saves";
 
 static Obj* gPending; // what the caller has to wait for, when its answer is made elsewhere
 Obj* hostRead(int rom, void* p, u32 n, u64 at); // nullptr: done; or an event
+Obj* hostLater(std::function<void()> work);       // the same for anything slow
 struct File { FILE* f; u64 base, size; bool write; int rom = -1; };
 #ifdef __vita__
 #include <psp2/io/fcntl.h>
@@ -63,6 +65,15 @@ void servicesDspFrame() { if (gDspOn) hostDspFrame(); }
 static void sharedClock() { // the shared page: the hour, and when it was that hour (twice: the program takes one or the other by the count)
     u64 t[4] = {hostClock(), kernelTicks(), 268111856, 0}; memcpy(gSharedPage + 0x20, t, 32); memcpy(gSharedPage + 0x40, t, 32); ++*(u32*)gSharedPage;
 }
+static bool gTilt, gTurn; // the accelerometer and the gyroscope: whether the program wants them
+static void motion(u8* m) { // a hundred times a second. The 3DS has x to the left, y out of the lower screen, z up
+    static u64 next; if (!gTilt && !gTurn) return; u64 now = kernelTicks(); if (now < next) return; next = now > next + 268111856 / 10 ? now + 268111856 / 101 : next + 268111856 / 101;
+    float g[3] = {}, a[3] = {0, 0, 1}; if (!hostMotion(g, a)) { g[0] = g[1] = g[2] = 0; a[0] = a[1] = 0; a[2] = 1; }
+    auto whole = [](float v) { return (s16)(v < -32767 ? -32767 : v > 32767 ? 32767 : v); }; const float d = 57.29578f * 14.375f; static u32 nt, ng;
+    s16 t[3] = {whole(a[0] * 512), whole(-a[2] * 512), whole(-a[1] * 512)}, r[3] = {whole(-g[0] * d), whole(g[2] * d), whole(g[1] * d)};
+    if (gTilt) { u8* p = m + 0x108; u32 i = nt++ & 7; memcpy(p + 0x20 + i * 6, t, 6); s16 raw[3] = {(s16)(-2 * t[0]), (s16)(-2 * t[2]), (s16)(2 * t[1])}; memcpy(p + 0x18, raw, 6); *(u32*)(p + 0x10) = i; if (!i) { *(u64*)(p + 8) = *(u64*)p; *(u64*)p = now; } kernelSignal(gHidEvents[2]); }
+    if (gTurn) { u8* p = m + 0x158; u32 i = ng++ & 31; memcpy(p + 0x20 + i * 6, r, 6); s16 raw[3] = {r[0], r[2], (s16)-r[1]}; memcpy(p + 0x18, raw, 6); *(u32*)(p + 0x10) = i; if (!i) { *(u64*)(p + 8) = *(u64*)p; *(u64*)p = now; } kernelSignal(gHidEvents[3]); }
+}
 void servicesHid() {
     static u32 often; if (often++ % 250 == 0) sharedClock();
     hostInput();
@@ -73,7 +84,7 @@ void servicesHid() {
     *(u32*)(m + 0x1C) = b; *(u32*)(m + 0x10) = i; if (i == 0) { *(u64*)(m + 8) = *(u64*)m; *(u64*)m = kernelTicks(); }
     u8* t = m + 0xC8 + i * 8; *(u16*)t = gTouchX; *(u16*)(t + 2) = gTouchY; *(u32*)(t + 4) = gTouch; *(u32*)(m + 0xB8) = i;
     if (i == 0) { *(u64*)(m + 0xB0) = *(u64*)(m + 0xA8); *(u64*)(m + 0xA8) = kernelTicks(); }
-    kernelSignal(gHidEvents[0]); kernelSignal(gHidEvents[1]);
+    kernelSignal(gHidEvents[0]); kernelSignal(gHidEvents[1]); motion(m);
     b = gPad & 0xC000; if (gPadCX > 40) b |= 1u << 24; if (gPadCX < -40) b |= 1u << 25; if (gPadCY > 40) b |= 1u << 26; if (gPadCY < -40) b |= 1u << 27; // the New 3DS's own: the second stick, ZL and ZR
     for (Obj* o : gIrMemory) if (u8* q = objectMemory(o)) { u32* c = (u32*)(q + 0x18 + i * 16); u32 was = *(u32*)(q + 0x18 + ((i + 7) & 7) * 16); c[0] = b; c[1] = b & ~was; c[2] = was & ~b; *(s16*)(c + 3) = gPadCX; *(s16*)((u8*)c + 14) = gPadCY; *(u32*)(q + 0x10) = i; if (i == 0) { *(u64*)(q + 8) = *(u64*)q; *(u64*)q = kernelTicks(); } }
 }
@@ -118,11 +129,11 @@ static void fs(u32* c) {
     case 0x802: { std::string p = path(c[4], c[5], c[9]); u32 fl = c[6]; std::string full = std::string(gSaves) + "/" + p;
         FILE* f = fopen(full.c_str(), "r+b"); if (!f && (fl & 4)) f = fopen(full.c_str(), "w+b"); TRACE("fs: open %s %x: %d\n", p.c_str(), fl, f != nullptr);
         done(c, 0x42, f ? 0 : 0xC8804478); c[2] = 0x10; c[3] = f ? kernelHandle(openFile(new File{f, 0, 0, true})) : 0; break; }
-    case 0x804: { std::string p = path(c[4], c[5], c[7]); bool k = remove((std::string(gSaves) + "/" + p).c_str()) == 0; done(c, 0x40, k ? 0 : 0xC8804478); break; }
+    case 0x804: { std::string p = path(c[4], c[5], c[7]); std::string full = std::string(gSaves) + "/" + p; done(c, 0x40); gPending = hostLater([=] { if (remove(full.c_str())) c[1] = 0xC8804478; }); break; }
     case 0x808: { std::string p = path(c[4], c[5], c[10]); u64 n = (u64)c[8] << 32 | c[7]; std::string full = std::string(gSaves) + "/" + p; struct stat s;
         if (!stat(full.c_str(), &s)) { done(c, 0x40, 0xC82044B4); break; }
-        FILE* f = fopen(full.c_str(), "wb"); if (f) { std::vector<u8> z(4096); for (u64 i = 0; i < n; i += 4096) fwrite(z.data(), 1, n - i < 4096 ? n - i : 4096, f); fclose(f); }
-        TRACE("fs: create %s %u\n", p.c_str(), (u32)n); done(c, 0x40, f ? 0 : 0xD9604400); break; }
+        TRACE("fs: create %s %u\n", p.c_str(), (u32)n); done(c, 0x40);
+        gPending = hostLater([=] { FILE* f = fopen(full.c_str(), "wb"); if (f) { std::vector<u8> z(4096); for (u64 i = 0; i < n; i += 4096) fwrite(z.data(), 1, n - i < 4096 ? n - i : 4096, f); fclose(f); } else c[1] = 0xD9604400; }); break; }
     case 0x845: done(c, 0x140); c[2] = 0x80000; c[3] = 16; c[4] = 16; c[5] = 1; break; // GetFormatInfo
     case 0x84C: case 0x80F: done(c, 0x40); break;
     case 0x817: case 0x818: case 0x821: done(c, 0x80); c[2] = 1; break;
@@ -143,9 +154,9 @@ static void file(Obj* s, u32* c) {
     case 0x802: { u64 at = (u64)c[2] << 32 | c[1]; u32 n = c[3], d = c[4], p = c[5]; u64 z = size(); if (at >= z) n = 0; else if (at + n > z) n = (u32)(z - at);
         u64 t0 = clockNow(); if (n && !x->write) gPending = hostRead(x->rom, (void*)(uintptr_t)p, n, x->base + at); else if (n) { fseeko(x->f, x->base + at, SEEK_SET); n = (u32)fread((void*)(uintptr_t)p, 1, n, x->f); } gRead += n; gReadTime += clockNow() - t0; TRACE("file: read %x %x\n", (u32)at, n);
         done(c, 0x82); c[2] = n; c[3] = d; c[4] = p; break; }
-    case 0x803: { u64 at = (u64)c[2] << 32 | c[1]; u32 n = c[3], d = c[5], p = c[6]; fseeko(x->f, at, SEEK_SET); n = (u32)fwrite((void*)(uintptr_t)p, 1, n, x->f); fflush(x->f); done(c, 0x82); c[2] = n; c[3] = d; c[4] = p; break; }
+    case 0x803: { u64 at = (u64)c[2] << 32 | c[1]; u32 n = c[3], d = c[5], p = c[6]; done(c, 0x82); c[2] = n; c[3] = d; c[4] = p; FILE* f = x->f; gPending = hostLater([=] { fseeko(f, at, SEEK_SET); c[2] = (u32)fwrite((void*)(uintptr_t)p, 1, n, f); fflush(f); }); break; }
     case 0x804: { u64 z = size(); done(c, 0xC0); c[2] = (u32)z; c[3] = (u32)(z >> 32); break; }
-    case 0x808: if (x->rom >= 0) { romClose(x->rom); x->rom = -1; } if (x->f) { fclose(x->f); x->f = nullptr; } done(c, 0x40); break;
+    case 0x808: if (x->rom >= 0) { romClose(x->rom); x->rom = -1; } done(c, 0x40); if (x->f) { FILE* f = x->f; x->f = nullptr; gPending = hostLater([=] { fclose(f); }); } break;
     case 0x80B: done(c, 0x80); c[2] = 0; break;
     case 0x80C: { done(c, 0x42); c[2] = 0x10; c[3] = kernelHandle(openFile(new File{nullptr, x->base, x->size, false, romOpen()})); break; }
     case 0x805: { u64 z = (u64)c[2] << 32 | c[1]; fflush(x->f); if (ftruncate(fileno(x->f), z)) {} done(c, 0x40); break; }
@@ -195,7 +206,8 @@ Obj* serviceCall(int s, Obj* o, u32* c, u8* tls) {
     case HID: switch (c[0] >> 16) {
         case 0x0A: if (!gHidMemory) { gHidMemory = newMemory("hid", nullptr, 0x1000); for (auto& e : gHidEvents) e = kernelEvent("hid", false); }
             done(c, 0x47); c[2] = 0x14000000; c[3] = kernelHandle(gHidMemory); for (int i = 0; i < 5; i++) c[4 + i] = kernelHandle(gHidEvents[i]); break;
-        case 0x11: case 0x12: case 0x13: case 0x14: done(c, 0x40); break;
+        case 0x11: case 0x12: gTilt = c[0] >> 16 == 0x11; if (gTrace) printf("accelerometer %d\n", gTilt); done(c, 0x40); break;
+        case 0x13: case 0x14: gTurn = c[0] >> 16 == 0x13; if (gTrace) printf("gyroscope %d\n", gTurn); done(c, 0x40); break;
         case 0x15: { done(c, 0x80); float v = 14.375f; memcpy(c + 2, &v, 4); break; }
         case 0x16: { done(c, 0x180); static const s16 v[9] = {0, 6700, -6700, 0, 6700, -6700, 0, 6700, -6700}; memcpy(c + 2, v, 18); break; }
         default: unknown(s, c); } break;
