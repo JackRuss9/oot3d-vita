@@ -89,6 +89,7 @@ static void timeTo(u64 now) {
     for (Thread* t : gThreads) if (!t->ready && !t->done && t->timed && t->until <= gTicks) {
         t->result = t->sleeping ? 0 : 0x09401BFE; t->index = -1; makeReady(t);
     }
+    if (gTicks > gNextVblank + TICKS / 2) { gNextVblank = gNextDsp = gNextHid = gTicks; } // (after a long halt: not all that was missed)
     while (gNextHid <= gTicks) { gNextHid += TICKS / 250; servicesHid(); }
     while (gNextDsp <= gTicks) { gNextDsp += DSP_FRAME; servicesDspFrame(); }
     while (gNextVblank <= gTicks) { gNextVblank += VBLANK; servicesVblank(); }
