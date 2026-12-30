@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "render.h"
 #include <cstring>
 #include <cstdlib>
@@ -64,6 +65,10 @@ static int texture(u32 at, u32 w, u32 h, u32 format, u32 levels) {
     static std::vector<u32> px[8]; const u32* q[8];
     for (u32 l = 0; l < levels; l++) { px[l].resize((w >> l) * (h >> l)); decode(p, format, w >> l, h >> l, px[l].data()); p += (w >> l) * (h >> l) * kBits[format] / 8; q[l] = px[l].data(); }
     return it->second.id = devTexture(it->second.id, w, h, levels, q);
+}
+void renderFree(u32 age, u32 bytes) {
+    std::vector<std::pair<u32, u64>> old; for (auto& t : gTextures) if (t.second.id >= 0 && t.second.seen + age <= gFrame) old.push_back({t.second.seen, t.first}); std::sort(old.begin(), old.end()); u64 done = 0;
+    for (auto& o : old) { if (done >= bytes) break; Texture& t = gTextures[o.second]; for (u32 l = 0; l < t.levels; l++) done += (t.w >> l) * (t.h >> l) * 4; devDrop(t.id); gTextures.erase(o.second); }
 }
 void renderFrame() { gFrame++; }
 

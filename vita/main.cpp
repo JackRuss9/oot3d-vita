@@ -103,7 +103,7 @@ int main() {
     scePowerSetArmClockFrequency(444); scePowerSetBusClockFrequency(222); scePowerSetGpuClockFrequency(222); scePowerSetGpuXbarClockFrequency(166);
     sceIoMkdir("ux0:data", 0777); sceIoMkdir(DIR, 0777); for (const char* n : {"/log.txt", "/out.txt", "/oot3d_log.txt", "/oot3d_out.txt"}) sceIoRemove((std::string(DIR) + n).c_str());
     psvDebugScreenInit(); gLog = sceIoOpen(DIR "/oot3d_log.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777); freopen(DIR "/oot3d_out.txt", "w", stdout); setvbuf(stdout, nullptr, _IONBF, 0);
-    say("ctr-vita, test 8: on one screen.\n\n");
+    say("ctr-vita, test 9: the cursor of the menus.\n\n");
     static std::string rom = find(); if (rom.empty()) { say("No game: put your own copy (.3ds or .cci, decrypted) in " DIR "\n"); hostEnd(1); }
     say("game: %s\n", rom.c_str()); gSaves = DIR "/saves";
     if (!memoryInit()) { say("no memory\n"); hostEnd(2); }

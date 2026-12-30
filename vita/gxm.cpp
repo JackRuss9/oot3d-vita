@@ -132,14 +132,19 @@ static void beginScene(int t) { if (gScene == t) return; endScene(0); CHECK(sceG
 
 // ---- textures
 struct Tex { void* data; SceGxmTexture t; u32 size; }; static std::vector<Tex> gTex; static u32 gTexBytes;
+static std::vector<int> gFreeTex; static u32 gDropped;
+void devDrop(int i) { Tex& x = gTex[i]; if (x.data) { gGone.push_back({x.data, gFrameNo}); gTexBytes -= x.size; } x.data = nullptr; x.size = 0; gFreeTex.push_back(i); gDropped++; }
 static void* arena(u32 n) {
     void* p = sceClibMspaceMemalign(gArena, 64, n); if (p) return p;
     static bool said; if (!said) { said = true; say("textures: full at %u KB\n", gTexBytes >> 10); }
-    endScene(0); sceGxmFinish(gCtx); for (auto& g : gGone) sceClibMspaceFree(gArena, g.p); gGone.clear(); return sceClibMspaceMemalign(gArena, 64, n);
+    endScene(0); sceGxmFinish(gCtx);
+    for (int k = 0; k < 3 && !p; k++) { if (k) renderFree(1, k == 1 ? n * 2 + (8u << 20) : ~0u); for (auto& g : gGone) sceClibMspaceFree(gArena, g.p); gGone.clear(); p = sceClibMspaceMemalign(gArena, 64, n); }
+    if (!p) say("textures: no room for %u KB\n", n >> 10);
+    return p;
 }
 static u32 spread(u32 v) { v = (v | v << 8) & 0xFF00FF; v = (v | v << 4) & 0xF0F0F0F; v = (v | v << 2) & 0x33333333; return (v | v << 1) & 0x55555555; }
 int devTexture(int old, int w, int h, int levels, const u32* const* q) {
-    u64 t0 = sceKernelGetProcessTimeWide(); if (old < 0) { old = (int)gTex.size(); gTex.push_back(Tex()); gTex[old].data = nullptr; } Tex& x = gTex[old];
+    u64 t0 = sceKernelGetProcessTimeWide(); if (old < 0 && !gFreeTex.empty()) { old = gFreeTex.back(); gFreeTex.pop_back(); } if (old < 0) { old = (int)gTex.size(); gTex.push_back(Tex()); gTex[old].data = nullptr; } Tex& x = gTex[old];
     if (x.data) { gGone.push_back({x.data, gFrameNo}); gTexBytes -= x.size; } u32 size = 0; for (int l = 0; l < levels; l++) size += (w >> l) * (h >> l) * 4;
     x.size = size; x.data = arena(size); if (!x.data) { x.size = 0; return old; } gTexBytes += size; u32* o = (u32*)x.data;
     for (int l = 0; l < levels; l++) {
@@ -261,7 +266,7 @@ void gpuPresent() {
     }
     gSlotFrame[gSlot] = gFrameNo; endScene(gFrameNo); sceGxmPadHeartbeat(&gShow[gBack].color, gShow[gBack].sync);
     void* a = gShow[gBack].data; sceGxmDisplayQueueAddEntry(gShow[gFront].sync, gShow[gBack].sync, &a); gFront = gBack; gBack = (gBack + 1) % 3;
-    renderFrame(); gFrameNo++; gSlot = (gSlot + 1) % 3; gRingAt = 0; // the next part of the vertices' memory: when the GPU is through with it
+    renderFrame(); if (gTexBytes > gArenaSize / 100 * 80) renderFree(150, gTexBytes - gArenaSize / 100 * 65); gFrameNo++; gSlot = (gSlot + 1) % 3; gRingAt = 0; // the next part of the vertices' memory: when the GPU is through with it
     while (gSlotFrame[gSlot] && (s32)(gNotes[gSlot] - gSlotFrame[gSlot]) < 0) { SceGxmNotification w = {(unsigned int*)gNotes + gSlot, gSlotFrame[gSlot]}; if (sceGxmNotificationWait(&w) < 0) break; }
     size_t k = 0; for (auto& g : gGone) if (g.frame + 3 < gFrameNo) sceClibMspaceFree(gArena, g.p); else gGone[k++] = g; gGone.resize(k);
     gGpu.frames++; gGpu.waitUs += (u32)(sceKernelGetProcessTimeWide() - t0);

@@ -24,9 +24,11 @@ void vertexKey(Recipe& q); void fragmentKey(Recipe& q); // from r and the rest
 std::string recipeLine(const Recipe& q); bool recipeRead(const char* line, Recipe& q);
 std::string recipeText(const Recipe& q);
 const Recipe& recipeNow(bool vertex);          // of the draw that is being made
+void renderFree(u32 age, u32 bytes);           // textures not used for so many frames, the oldest first, until so much is free
 void renderFrame();                            // a frame ends
 void renderTouched(u32 pa, u32 size);          // the program wrote there
 // a device
 int devTexture(int old, int w, int h, int levels, const u32* const* rgba);
+void devDrop(int texture);                     // it is not needed any more: its number may be given again
 int devFog(int old, const float* v129);
 void devDraw(const Draw& d);

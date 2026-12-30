@@ -11,6 +11,7 @@ extern u64 gRead; extern u32 gPad;
 #include <map>
 static std::map<u64, std::string> gRecipes; static FILE* gList; static int gScene = -1;
 int devTexture(int old, int, int, int, const u32* const*) { static int n; return old < 0 ? n++ : old; }
+void devDrop(int) {}
 int devFog(int old, const float*) { return old < 0 ? 0 : old; }
 void devDraw(const Draw&) { if (gList) for (bool v : {true, false}) { const Recipe& q = recipeNow(v); if (!gRecipes.count(q.key)) { std::string l = recipeLine(q); gRecipes[q.key] = l; fprintf(gList, "%s # %d\n", l.c_str(), gScene); fflush(gList); } } }
 static FILE* gWave; static int gFrame, gStop = 300, gDumpAt = -1; static FILE* gDump; static u64 gHash; static u32 gLists, gBytes, gKinds[8];
@@ -50,6 +51,7 @@ static void monkey() { // plays, always alike
         gPad = k[q]; r = r * 1103515245 + 12345; int d = r >> 16 & 15; gPadX = d == 1 ? 150 : d == 2 ? -150 : 0; gPadY = d >= 3 && d < 9 ? 150 : d == 9 ? -150 : 0;
         r = r * 1103515245 + 12345; gTouch = (r >> 16 & 15) == 0; gTouchX = (r >> 20) % 320; gTouchY = (r >> 12) % 240; }
     if (gFrame % 12 == 6) { gPad = 0; gTouch = false; }
+    static const char* keys = getenv("KEYS"); if (keys) { gPad = 0; gPadX = gPadY = 0; gTouch = false; for (const char* q = keys; *q;) { char* e; u32 f = (u32)strtoul(q, &e, 10), b = *e == ':' ? (u32)strtoul(e + 1, &e, 16) : 0; if ((u32)gFrame >= f && (u32)gFrame < f + 6) { gPad = b & 0xFFFF; gPadY = b >> 16 & 1 ? 150 : b >> 17 & 1 ? -150 : 0; gPadX = b >> 18 & 1 ? 150 : b >> 19 & 1 ? -150 : 0; } q = *e == ',' ? e + 1 : e; if (*e && *e != ',') break; } } // KEYS=frame:buttons,...
     static int second = -1; if (second < 0) second = getenv("CSTICK") ? atoi(getenv("CSTICK")) : 0; if (second) gPadCX = (s16)second; // (the second stick held to one side)
 }
 void gpuSwap(int, const u32*) {}

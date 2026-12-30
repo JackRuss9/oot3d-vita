@@ -39,6 +39,11 @@ sound chip's door, and `ir:rst` (the New 3DS's second stick, ZL and ZR).
   (found by visiting every scene on a PC), so that all are ready before playing.
   Any other is written to `oot3d_new_shaders.txt`.
 
+- On the PICA200 nothing multiplied by infinite is nothing. On other chips it is no number,
+  and the draw disappears (the menus' cursor did, at depth 0). `1 / x` therefore stops at a very
+  big number.
+- Textures live in 77 MB of video memory. Those not used lately are given up when it is 80 % full.
+
 ## The sound (`src/dsp.cpp`, `vita/audio.cpp`)
 
 The sound chip's own program is not run. What it does for the game (24 voices,

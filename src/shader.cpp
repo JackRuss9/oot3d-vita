@@ -45,8 +45,9 @@ struct Vs {
             case 0x0B: set(dest, d, "floor(" + A() + ")"); break;
             case 0x0C: set(dest, d, "max(" + A() + ", " + Bb() + ")"); break;
             case 0x0D: set(dest, d, "min(" + A() + ", " + Bb() + ")"); break;
-            case 0x0E: set(dest, d, "1.0 / (" + A() + ").x", true); break;
-            case 0x0F: set(dest, d, "inversesqrt((" + A() + ").x)", true); break;
+            // (nothing by infinite is nothing on the PICA and no number here, and what has such a corner is not drawn: a very big number is as good)
+            case 0x0E: { std::string x = "(" + A() + ").x"; set(dest, d, "(abs(" + x + ") > 1e-18 ? 1.0 / " + x + " : 1e18)", true); break; }
+            case 0x0F: set(dest, d, "inversesqrt(max((" + A() + ").x, 1e-30))", true); break;
             case 0x12: put(s, "q = %s;\n", A().c_str()); if (d & 8) put(s, "a0x = int(q.x);\n"); if (d & 4) put(s, "a0y = int(q.y);\n"); break;
             case 0x13: set(dest, d, A()); break;
             case 0x21: break;

@@ -80,8 +80,8 @@ Saved games are in `ux0:data/oot3d/saves/`.
 
 ## What has been tested
 
-- On a Vita: the opening, the first areas, picture, sound and speed. The mod for
-  one screen runs on the PC program and is waiting for its first test on a Vita.
+- On a Vita: the opening and the first areas, with and without the mod for one
+  screen: picture, sound and speed.
 - On a PC, with the same code under `qemu-arm`: every scene of the game was
   visited as a child and as an adult, with and without the mod, looking for
   crashes and missing graphics programs. (One visit as a child that the game never
