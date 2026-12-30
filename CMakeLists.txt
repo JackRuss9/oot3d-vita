@@ -1,0 +1,16 @@
+cmake_minimum_required(VERSION 3.16)
+if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)
+  set(CMAKE_TOOLCHAIN_FILE "$ENV{VITASDK}/share/vita.toolchain.cmake")
+endif()
+project(ctr C CXX ASM)
+include("${VITASDK}/share/vita.cmake" REQUIRED)
+set(CMAKE_CXX_STANDARD 17)
+set(F -O2 -marm -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -Wall -Wno-psabi -fno-strict-aliasing)
+add_executable(ctr src/kernel.cpp src/memory.cpp src/program.cpp src/services.cpp src/start.S vita/main.cpp vita/debugScreen.c)
+target_compile_options(ctr PRIVATE ${F})
+target_link_libraries(ctr SceDisplay_stub SceCtrl_stub ScePower_stub SceSysmem_stub SceKernelThreadMgr_stub SceProcessmgr_stub SceIofilemgr_stub SceLibKernel_stub m)
+set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
+vita_create_self(ctr.self ctr UNSAFE)
+vita_create_vpk(ctr.vpk OOTD00EUR ctr.self VERSION 00.01 NAME "OoT3D Vita"
+  FILE livearea/icon0.png sce_sys/icon0.png FILE livearea/bg.png sce_sys/livearea/contents/bg.png
+  FILE livearea/startup.png sce_sys/livearea/contents/startup.png FILE livearea/template.xml sce_sys/livearea/contents/template.xml)
