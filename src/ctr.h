@@ -14,7 +14,7 @@ constexpr u64 DSP_FRAME = 1310252ull;    // 160 samples at 32728 Hz
 
 // memory.cpp: where the program's memory is. A program's pointer is a pointer here.
 struct Region { u8* at; u32 size; };
-extern Region gProgram, gData, gHeap, gLinear, gVram, gDsp, gShared, gTls;
+extern Region gProgram, gData, gHeap, gLinear, gVram, gDsp, gShared, gTls, gMod;
 extern u8 *gStackTop, *gConfigPage, *gStubs; extern u8* gSharedPage;
 bool memoryInit();
 u8* physical(u32 pa);                    // the chips' addresses, as in the GPU's lists; nullptr: none there
@@ -22,6 +22,7 @@ u32 toPhysical(const void* p);
 
 // program.cpp
 bool programLoad(const char* rom);
+extern bool gModOn; extern const char* gModAt; // the mod for one screen: whether it is in use, and where to look for it
 extern u32 gEntry, gStackSize; extern u64 gRomfs, gRomfsSize; extern const char* gRom;
 
 struct Hook { u32 at; void (*run)(u32* r); }; // r0-r7, r12 of the program

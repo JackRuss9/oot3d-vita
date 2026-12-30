@@ -156,6 +156,9 @@ u32 ctrSvc(u32 n, u32* r) {
             r[1] = at; r[0] = 0;
         } else { r[0] = 0; r[1] = at; }
         break; }
+    case 0x02: { u32 S = (u32)(uintptr_t)gShared.at, a = r[2]; bool used = a - S < 0x8000; r[0] = 0; // QueryMemory: asked by the mod, for a free place in the shared part
+        if (a - S < 0x10000) { r[1] = used ? S : S + 0x8000; r[2] = 0x8000; } else { r[1] = a & ~0xFFFu; r[2] = 0x40000000 - (a & 0x3FFFFFFF & ~0xFFFu); } r[3] = used ? 3 : 0; r[4] = used ? 4 : 0; r[5] = 0; break; }
+    case 0x2A: r[0] = 0; r[1] = r[2] = 0; break; // GetSystemInfo
     case 0x03: printf("the program ends\n"); hostEnd(0);
     case 0x08: { Thread* x = newThread(r[1], r[2], r[3], (int)r[0]); r[1] = kernelHandle(x); TRACE("thread: entry %08x arg %08x stack %08x priority %d\n", x->entry, x->arg, x->stack, x->prio); r[0] = 0; schedule(t); break; }
     case 0x09: t->done = true; t->ready = false;

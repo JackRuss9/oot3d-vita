@@ -1,6 +1,7 @@
 // The console's services the program talks to.
 #include "ctr.h"
 #include "dsp.h"
+#include "mod.h"
 #include <string>
 #include <vector>
 #include <map>
@@ -15,7 +16,7 @@ static const char* kShort[] = {"srv", "apt", "gsp", "lcd", "hid", "fs", "file", 
 static Obj *gGspMemory, *gGspEvent, *gHidMemory, *gHidEvents[5], *gDspEvents[3][4], *gDspSemaphore, *gAptLock, *gAptNotify, *gAptParameter, *gY2rEvent;
 static bool gWakeup, gDspOn; static std::vector<u8> gPipe[8];
 extern u8* objectMemory(Obj*);
-u32 gPad; s16 gPadX, gPadY; bool gTouch; u16 gTouchX, gTouchY; int gLanguage = 5;
+u32 gPad; s16 gPadX, gPadY, gPadCX, gPadCY; static std::vector<Obj*> gIrMemory; bool gTouch; u16 gTouchX, gTouchY; int gLanguage = 5;
 const char* gSaves = "saves";
 
 static Obj* gPending; // what the caller has to wait for, when its answer is made elsewhere
@@ -24,12 +25,12 @@ struct File { FILE* f; u64 base, size; bool write; int rom = -1; };
 #ifdef __vita__
 #include <psp2/io/fcntl.h>
 static int romOpen() { return sceIoOpen(gRom, SCE_O_RDONLY, 0); }
-u32 romRead(int f, void* p, u32 n, u64 at) { int r = sceIoPread(f, p, n, at); return r < 0 ? 0 : (u32)r; }
+u32 romRead(int f, void* p, u32 n, u64 at) { u32 got; if (modOverlay(f, p, n, at, got)) return got; int r = sceIoPread(f, p, n, at); return r < 0 ? 0 : (u32)r; }
 static void romClose(int f) { sceIoClose(f); }
 #else
 #include <fcntl.h>
 static int romOpen() { return open(gRom, O_RDONLY); }
-u32 romRead(int f, void* p, u32 n, u64 at) { ssize_t r = pread64(f, p, n, (off64_t)at); return r < 0 ? 0 : (u32)r; }
+u32 romRead(int f, void* p, u32 n, u64 at) { u32 got; if (modOverlay(f, p, n, at, got)) return got; ssize_t r = pread64(f, p, n, (off64_t)at); return r < 0 ? 0 : (u32)r; }
 static void romClose(int f) { close(f); }
 #endif
 static std::string path(const u32 type, u32 size, u32 at) {
@@ -69,6 +70,8 @@ void servicesHid() {
     u8* t = m + 0xC8 + i * 8; *(u16*)t = gTouchX; *(u16*)(t + 2) = gTouchY; *(u32*)(t + 4) = gTouch; *(u32*)(m + 0xB8) = i;
     if (i == 0) { *(u64*)(m + 0xB0) = *(u64*)(m + 0xA8); *(u64*)(m + 0xA8) = kernelTicks(); }
     kernelSignal(gHidEvents[0]); kernelSignal(gHidEvents[1]);
+    b = gPad & 0xC000; if (gPadCX > 40) b |= 1u << 24; if (gPadCX < -40) b |= 1u << 25; if (gPadCY > 40) b |= 1u << 26; if (gPadCY < -40) b |= 1u << 27; // the New 3DS's own: the second stick, ZL and ZR
+    for (Obj* o : gIrMemory) if (u8* q = objectMemory(o)) { u32* c = (u32*)(q + 0x18 + i * 16); u32 was = *(u32*)(q + 0x18 + ((i + 7) & 7) * 16); c[0] = b; c[1] = b & ~was; c[2] = was & ~b; *(s16*)(c + 3) = gPadCX; *(s16*)((u8*)c + 14) = gPadCY; *(u32*)(q + 0x10) = i; if (i == 0) { *(u64*)(q + 8) = *(u64*)q; *(u64*)q = kernelTicks(); } }
 }
 static void gsp(u32* c) {
     switch (c[0] >> 16) {
@@ -199,7 +202,7 @@ Obj* serviceCall(int s, Obj* o, u32* c, u8* tls) {
     case NDM: case LCD: done(c, 0x40); break;
     case PTM: { u32 n = c[0] >> 16; done(c, 0x80); c[2] = n == 5 || n == 6 ? 1 : n == 7 ? 5 : 0; break; }
     case ERR: printf("the program reports an error: %08x %08x %08x\n", c[1], c[2], c[3]); done(c, 0x40); break;
-    case IRRST: if (c[0] >> 16 == 1) { done(c, 0x43); c[2] = 0x04000000; c[3] = kernelHandle(newMemory("irrst", nullptr, 0x1000)); c[4] = kernelHandle(kernelEvent("irrst", false)); } else done(c, 0x40); break;
+    case IRRST: if (c[0] >> 16 == 1) { done(c, 0x43); c[2] = 0x04000000; gIrMemory.push_back(newMemory("irrst", nullptr, 0x1000)); c[3] = kernelHandle(gIrMemory.back()); c[4] = kernelHandle(kernelEvent("irrst", false)); } else done(c, 0x40); break;
     default: unknown(s, c);
     }
     return gPending;

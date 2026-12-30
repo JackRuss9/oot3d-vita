@@ -1,0 +1,128 @@
+# Ocarina of Time 3D for the PS Vita
+
+A way to play **your own copy** of *The Legend of Zelda: Ocarina of Time 3D*
+(Nintendo 3DS) on a PS Vita. It is not an emulator: the 3DS and the Vita have
+processors of the same family, so the game's own ARM code runs directly on the
+Vita's CPU. This project is everything the game expects to find around it: the
+3DS's kernel and services, its graphics chip and its sound chip, written again
+for the Vita.
+
+**No game data is included**, here or in the VPK. The game is read from a file
+that you dump yourself from your own cartridge.
+
+> **Status: early, but it plays.** Tested on a real Vita: picture at 960x544,
+> sound and a steady 30 fps (the speed of the original) in the places
+> visited so far. The game has not been finished on it yet. See
+> [What has been tested](#what-has-been-tested).
+
+## What you need
+
+- A PS Vita with HENkaku/h-encore and
+  `libshacccg.suprx` installed, as many homebrew games ask for (the graphics programs are compiled on the console).
+- Your own dump of the **European version, revision 1**, decrypted, as a
+  `.3ds` or `.cci` file. Other versions do not work yet: the program checks it
+  and stops.
+- Optional: the **[SingleScreen](https://gamebanana.com/mods/695893)** mod, version **3.3.1**, to play on one screen.
+
+## Installing
+
+1. Install the VPK.
+2. Copy your game to `ux0:data/oot3d/` (any name, ending in `.3ds` or `.cci`).
+3. Optional: copy the mod's zip, as it was downloaded, to the same folder. It
+   is unpacked by itself at the next start.
+4. Start it. The **first start takes about six minutes**, because the
+   graphics programs are compiled then, with a bar on the screen. It happens only
+   once. START skips the wait, and the rest is compiled while you play, with some
+   stutter.
+
+## One screen
+
+The 3DS game keeps the map, the items and the equipment on its lower screen.
+There are two ways to play:
+
+- **With the [SingleScreen mod](https://gamebanana.com/mods/695893)** by M-1
+  (rlgcarrot): hearts, buttons, minimap and menus on one screen, a free camera
+  on the right stick, two more item buttons and a long list of options inside
+  the game (*Mod Options*, in the save screen: 16:9, 60 fps with in-between frames, camera, HUD...). The mod is its
+  author's work and is **not included**: get it from its author. This project
+  only recognises version 3.3.1 (its "Emulator" files for Europe) and makes it
+  run.
+- **Without the mod**: the lower screen is drawn in a corner, large, or
+  hidden (right stick to the left or right), and touched on the Vita's screen.
+
+## Controls
+
+| Vita | Game |
+| --- | --- |
+| Left stick | Circle Pad |
+| Circle, Cross, Triangle, Square | A, B, X, Y (by their place on the 3DS) |
+| L, R | L, R |
+| START, SELECT, D-pad | the same |
+| Right stick | with the mod: C-stick (camera). Without it: changes the lower screen |
+| Front touch, left and right half | with the mod: ZL and ZR. Without it: the lower screen |
+| **D-pad right + Square** | Settings |
+
+## Settings
+
+Opened with **D-pad right + Square**, and kept in
+`ux0:data/oot3d/settings.txt`.
+
+| Setting | Values | Default |
+| --- | --- | --- |
+| Language (next start) | Auto (the console's), English, French, German, Italian, Spanish | English |
+| Lower screen (without the mod) | small, large, hidden | small |
+| Screen | 5:3, 16:9 | 16:9 |
+| Show FPS | off, on | off |
+| Single screen mod (next start) | off, on | on |
+| ZL and ZR | off, front touch, rear touch | front touch |
+
+Saved games are in `ux0:data/oot3d/saves/`.
+
+## What has been tested
+
+- On a Vita: the opening, the first areas, picture, sound and speed. The mod for
+  one screen runs on the PC program and is waiting for its first test on a Vita.
+- On a PC, with the same code under `qemu-arm`: every scene of the game was
+  visited as a child and as an adult, with and without the mod, looking for
+  crashes and missing graphics programs. (One visit as a child that the game never
+  makes ends the program, in its original place too.)
+
+Known gaps: one kind of transparency (a blend with a constant) is approximated,
+and there is no 3D effect, gyroscope or StreetPass.
+
+If something fails, the files that help are `oot3d_log.txt`, `oot3d_out.txt`
+and `oot3d_new_shaders.txt`, all in `ux0:data/oot3d/`.
+
+## How it works
+
+See [NOTES.md](NOTES.md).
+
+## Building
+
+With [VitaSDK](https://vitasdk.org/) (and its `vitaShaRK` package):
+
+```sh
+cmake -S . -B build && make -C build     # build/ctr.vpk
+```
+
+`pc.sh` makes a PC program (run with `qemu-arm`) used to look for errors.
+`tools/` has the scripts that made the two tables in `src/`. They need your own
+`code.bin` and copy of the mod. The tables hold positions only, not data.
+
+## Credits
+
+- Nintendo and Grezzo: the game.
+- [Azahar](https://github.com/azahar-emu/azahar) and Citra, and
+  [3dbrew](https://www.3dbrew.org/): what is known about how the 3DS works. The
+  code here was written for this project and checked against them.
+- [TriAevum](https://github.com/coccofresco/TriAevum): the native PC port that
+  gave the idea.
+- M-1 (rlgcarrot): the SingleScreen mod.
+- [vitaShaRK](https://github.com/Rinnegatamante/vitaShaRK) by Rinnegatamante,
+  and [VitaSDK](https://vitasdk.org/).
+- Made by [JackRuss9](https://github.com/JackRuss9) with Claude (Anthropic).
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE). This is a fan project, not
+affiliated with or endorsed by Nintendo.

@@ -5,7 +5,7 @@
 #else
 #include <sys/mman.h>
 #endif
-Region gProgram, gData, gHeap, gLinear, gVram, gDsp, gShared, gTls;
+Region gProgram, gData, gHeap, gLinear, gVram, gDsp, gShared, gTls, gMod;
 u8 *gStackTop, *gConfigPage, *gStubs; u8* gSharedPage;
 #ifndef __vita__
 #ifdef CTR_MOVED // everything elsewhere, as on the Vita
@@ -20,9 +20,9 @@ bool memoryInit() {
 #ifdef __vita__
     // All but the program's instructions in one block; what the program knows by its first byte begins at one of 16 MB.
     void* p = nullptr; const u32 M = 0x100000, all = 113 * M;
-    gCodeBlock = sceKernelAllocMemBlockForVM("program", 4 * M);
+    gCodeBlock = sceKernelAllocMemBlockForVM("program", 6 * M);
     if (gCodeBlock < 0 || sceKernelGetMemBlockBase(gCodeBlock, &p) < 0) { printf("memory for the program: %08x\n", gCodeBlock); return false; }
-    gProgram = {(u8*)p, 0x003F9000}; gStubs = gProgram.at + 0x3F9000;
+    gProgram = {(u8*)p, 0x003F9000}; gStubs = gProgram.at + 0x3F9000; gMod = {gProgram.at + 0x4C7000, 0x6B000}; // (as far from the program as it has to be)
     int o = sceKernelOpenVMDomain(); if (o < 0) printf("domain: %08x\n", o);
     int b = sceKernelAllocMemBlock("console", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, all, nullptr);
     if (b < 0 || sceKernelGetMemBlockBase(b, &p) < 0) { printf("memory for the console: %08x\n", b); return false; }
@@ -32,9 +32,9 @@ bool memoryInit() {
     u8* r = q + 70 * M; static_assert(kHeap <= 38 * 0x100000); gData = {r, 0xCE000}; gStackTop = r + 2 * M; u8* t = r + 2 * M; const bool s = true;
 #else
     #ifdef CTR_MOVED
-    gProgram = {get(0x00100000, 0x00400000), 0x00400000}; gData = {get(0x004F9000, 0x000CE000), 0x000CE000}; gStubs = gProgram.at + 0x3F9000;
+    gProgram = {get(0x00100000, 0x00600000), 0x00400000}; gData = {get(0x004F9000, 0x000CE000), 0x000CE000}; gStubs = gProgram.at + 0x3F9000; gMod = {gProgram.at + 0x4C7000, 0x6B000};
 #else
-    gProgram = {get(0x00100000, 0x003F9000), 0x003F9000}; gStubs = get(0x00600000, 0x10000); gData = {get(0x004F9000, 0x000CE000), 0x000CE000};
+    gProgram = {get(0x00100000, 0x003F9000), 0x003F9000}; gStubs = get(0x00640000, 0x10000); gMod = {get(0x005C7000, 0x6B000), 0x6B000}; gData = {get(0x004F9000, 0x000CE000), 0x000CE000};
 #endif
     gHeap = {get(0x08000000, kHeap), kHeap};
     u8* s = get(0x0FF00000, 0x00100000); gStackTop = s + 0x100000; // (more than the program asks for)

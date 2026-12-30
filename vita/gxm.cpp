@@ -184,6 +184,7 @@ static void prepare() {
 static u64 mix(u64 h, u32 v) { h = (h ^ v) * 0x9E3779B97F4A7C15ull; return h ^ h >> 29; }
 void devDraw(const Draw& d) {
     if (gTransferred[d.target]) gpuPresent(); // (the next frame begins)
+    if (d.target == 1 && menuLower() == 2) return; // nobody sees it
     static std::unordered_map<u64, Program> gV, gF; static std::unordered_map<u64, SceGxmVertexProgram*> gVp; static std::unordered_map<u64, SceGxmFragmentProgram*> gFp;
     static bool prepared; if (!prepared) { prepared = true; prepare(); } // (the program's own vertex program is there by now)
     auto v = gV.find(d.vsKey); if (v == gV.end()) { meet(true); v = gV.emplace(d.vsKey, program(true, textFor(recipeNow(true)))).first; }

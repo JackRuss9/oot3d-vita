@@ -16,7 +16,7 @@ void devDraw(const Draw&) { if (gList) for (bool v : {true, false}) { const Reci
 static FILE* gWave; static int gFrame, gStop = 300, gDumpAt = -1; static FILE* gDump; static u64 gHash; static u32 gLists, gBytes, gKinds[8];
 static u64 hash(u64 h, const void* p, size_t n) { const u8* b = (const u8*)p; while (n--) h = (h ^ *b++) * 0x100000001b3ull; return h; }
 void keepState() {
-        if (getenv("CTR_STATE")) { FILE* f = fopen(getenv("CTR_STATE"), "wb"); const Region all[] = {gProgram, gData, gHeap, gLinear, gVram, gShared, {gTls.at - 0x82000, 0xA0000}, {gStackTop - 0x100000, 0x100000}};
+        if (getenv("CTR_STATE")) { FILE* f = fopen(getenv("CTR_STATE"), "wb"); const Region all[] = {gProgram, gData, gMod, gHeap, gLinear, gVram, gShared, {gTls.at - 0x82000, 0xA0000}, {gStackTop - 0x100000, 0x100000}};
             for (const Region& r : all) { u32 h[2] = {(u32)(uintptr_t)r.at, r.size}; fwrite(h, 4, 2, f); fwrite(r.at, 1, r.size, f); } fclose(f); }
 }
 void gpuCommand(const u32* c) {
@@ -29,7 +29,7 @@ void gpuCommand(const u32* c) {
     else if (k == 2) { bool two = c[1] && c[4]; if (c[1] && !two) gspInterrupt(0); if (c[4]) gspInterrupt(two ? 0 : 1); }
     else if (k == 3 || k == 4) gspInterrupt(4);
 }
-static int gMonkey; extern s16 gPadX, gPadY; extern bool gTouch; extern u16 gTouchX, gTouchY;
+static int gMonkey; extern s16 gPadX, gPadY, gPadCX; extern bool gTouch; extern u16 gTouchX, gTouchY;
 // From place to place, by the program's own table of entrances: -g first:last (scenes), child and grown
 static int gFrom = -1, gTo = -1, gEach = 420; static u8* gPlay; static int gWarpAt;
 static u32& save(u32 o) { return *(u32*)place(0x587958 + o); }
@@ -50,6 +50,7 @@ static void monkey() { // plays, always alike
         gPad = k[q]; r = r * 1103515245 + 12345; int d = r >> 16 & 15; gPadX = d == 1 ? 150 : d == 2 ? -150 : 0; gPadY = d >= 3 && d < 9 ? 150 : d == 9 ? -150 : 0;
         r = r * 1103515245 + 12345; gTouch = (r >> 16 & 15) == 0; gTouchX = (r >> 20) % 320; gTouchY = (r >> 12) % 240; }
     if (gFrame % 12 == 6) { gPad = 0; gTouch = false; }
+    static int second = -1; if (second < 0) second = getenv("CSTICK") ? atoi(getenv("CSTICK")) : 0; if (second) gPadCX = (s16)second; // (the second stick held to one side)
 }
 void gpuSwap(int, const u32*) {}
 static void shut();
@@ -65,7 +66,7 @@ void gpuVblank() {
 #include <signal.h>
 #include <ucontext.h>
 void backtrace(u32* r);
-static u32 old(u32 a) { if (a - (u32)(uintptr_t)gProgram.at < 0x3F9000) return a - (u32)(uintptr_t)gProgram.at + 0x100000; if (a - (u32)(uintptr_t)gData.at < gData.size) return a - (u32)(uintptr_t)gData.at + 0x4F9000; return a; }
+static u32 old(u32 a) { if (a - (u32)(uintptr_t)gMod.at < gMod.size) return a - (u32)(uintptr_t)gMod.at + 0x5C7000; if (a - (u32)(uintptr_t)gProgram.at < 0x3F9000) return a - (u32)(uintptr_t)gProgram.at + 0x100000; if (a - (u32)(uintptr_t)gData.at < gData.size) return a - (u32)(uintptr_t)gData.at + 0x4F9000; return a; }
 #include <sys/mman.h>
 static u8* gOld; static u32 gOldHits;
 static void learn(const char* rom) { (void)rom; gOld = (u8*)mmap((void*)0x100000, 0x4C7000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0); if (gOld != (u8*)0x100000) { printf("no copy\n"); return; } memcpy(gOld, gProgram.at, 0x3F9000); memcpy(gOld + 0x3F9000, gData.at, 0xCE000); mprotect(gOld, 0x4C7000, PROT_NONE); }
@@ -90,7 +91,7 @@ void hostEnd(int why) { if (gWave) fclose(gWave); fflush(stdout); _exit(why); }
 void hostClear(void* p, u32 n) { __builtin___clear_cache((char*)p, (char*)p + n); }
 int main(int n, char** v) {
     setvbuf(stdout, nullptr, _IOFBF, 65536);
-    for (int i = 2; i < n; i++) { if (!strcmp(v[i], "-t")) gTrace++; else if (!strcmp(v[i], "-n")) gStop = atoi(v[++i]); else if (!strcmp(v[i], "-l")) gList = fopen(v[++i], "a"); else if (!strcmp(v[i], "-g")) { sscanf(v[++i], "%d:%d", &gFrom, &gTo); gHooks.push_back({0x417014, state}); extern bool gDspQuick; gDspQuick = true; gStop = 1 << 30; } else if (!strcmp(v[i], "-w")) gWave = fopen(v[++i], "wb"); else if (!strcmp(v[i], "-m")) gMonkey = atoi(v[++i]); else if (!strcmp(v[i], "-d")) gDumpAt = atoi(v[++i]); }
+    for (int i = 2; i < n; i++) { if (!strcmp(v[i], "-t")) gTrace++; else if (!strcmp(v[i], "-o")) gModAt = v[++i]; else if (!strcmp(v[i], "-n")) gStop = atoi(v[++i]); else if (!strcmp(v[i], "-l")) gList = fopen(v[++i], "a"); else if (!strcmp(v[i], "-g")) { sscanf(v[++i], "%d:%d", &gFrom, &gTo); gHooks.push_back({0x417014, state}); extern bool gDspQuick; gDspQuick = true; gStop = 1 << 30; } else if (!strcmp(v[i], "-w")) gWave = fopen(v[++i], "wb"); else if (!strcmp(v[i], "-m")) gMonkey = atoi(v[++i]); else if (!strcmp(v[i], "-d")) gDumpAt = atoi(v[++i]); }
     if (!memoryInit() || !programLoad(v[1])) return 1;
     if (getenv("LEARN")) learn(v[1]);
     struct sigaction a = {}; a.sa_sigaction = fault; a.sa_flags = SA_SIGINFO | SA_ONSTACK; sigaction(SIGSEGV, &a, nullptr); sigaction(SIGILL, &a, nullptr); sigaction(SIGBUS, &a, nullptr);

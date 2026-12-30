@@ -1,6 +1,6 @@
 import json,struct,collections,re
 from capstone import *
-c=open('/home/claude/oot3d/code.bin','rb').read(); md=Cs(CS_ARCH_ARM,CS_MODE_ARM); md.detail=False
+c=open(__import__('os').environ['CODE'],'rb').read(); md=Cs(CS_ARCH_ARM,CS_MODE_ARM); md.detail=False
 B=0x100000; TE=0x4c99a8; RO=0x4ca000; ROE=0x4f8348; DA=0x4f9000; DE=0x55a220; END=0x5c6608
 W=lambda a: struct.unpack_from('<I',c,a-B)[0]
 j=json.load(open('/tmp/tri/r/tools/oot3d/native_a32_runtime/whole_aot_functions.json'))

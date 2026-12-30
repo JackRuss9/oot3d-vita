@@ -11,4 +11,4 @@ void lowerScreen(float* xywh);
 void audioInit();
 // menu.cpp
 void menuLoad(); bool menuPad(uint32_t buttons); void menuDraw(void* picture); void menuText(uint32_t* p, int x, int y, uint32_t c, const char* s); void menuSetFps(int f);
-int menuLanguage(); int menuLower(); void menuSetLower(int v); bool menuFps(); bool menuWide();
+int menuLanguage(); int menuLower(); bool menuSingle(); int menuTriggers(); void menuSetLower(int v); bool menuFps(); bool menuWide();

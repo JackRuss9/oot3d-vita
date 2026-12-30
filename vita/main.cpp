@@ -21,7 +21,7 @@
 #include <atomic>
 extern "C" { unsigned int _newlib_heap_size_user = 140 * 1024 * 1024; unsigned int sceUserMainThreadStackSize = 4 * 1024 * 1024; }
 #define DIR "ux0:data/oot3d"
-extern int gCodeBlock; void kernelClear(Obj*); extern u32 gPad, gCalls[64], gSwitches; extern int gLanguage; extern s16 gPadX, gPadY; extern u64 gRead, gReadTime; extern const char* gSaves; extern bool gTouch; extern u16 gTouchX, gTouchY;
+extern int gCodeBlock; void kernelClear(Obj*); extern u32 gPad, gCalls[64], gSwitches; extern int gLanguage; extern s16 gPadX, gPadY, gPadCX, gPadCY; extern u64 gRead, gReadTime; extern const char* gSaves; extern bool gTouch; extern u16 gTouchX, gTouchY;
 static int gLog = -1; static bool gText = true; static char gLast[512];
 void say(const char* f, ...) { char b[512]; va_list a; va_start(a, f); int n = vsnprintf(b, sizeof b, f, a); va_end(a); if (n > 511) n = 511;
     if (gLog >= 0) sceIoWrite(gLog, b, n); memcpy(gLast, b, sizeof b); if (gText) psvDebugScreenPrintf("%s", b); }
@@ -37,7 +37,7 @@ void hostClear(void* p, u32 n) { int r = sceKernelSyncVMDomain(gCodeBlock, p, n)
 // the game's files, read by a thread of its own: only the program's thread that asked waits
 struct Read { int rom; void* p; u32 n; u64 at; Obj* event; volatile bool done, used; }; static Read gReads[16]; static SceUID gReadGo; static std::atomic<u32> gReadIn, gReadOut;
 u32 romRead(int f, void* p, u32 n, u64 at);
-static int reader(SceSize, void*) { for (;;) { sceKernelWaitSema(gReadGo, 1, nullptr); Read& r = gReads[gReadOut++ % 16]; romRead(r.rom, r.p, r.n, r.at); r.done = true; kernelPost(8); } return 0; }
+static int reader(SceSize, void*) { sceKernelOpenVMDomain(); /* (the mod reads into its own memory, next to its instructions) */ for (;;) { sceKernelWaitSema(gReadGo, 1, nullptr); Read& r = gReads[gReadOut++ % 16]; romRead(r.rom, r.p, r.n, r.at); r.done = true; kernelPost(8); } return 0; }
 Obj* hostRead(int rom, void* p, u32 n, u64 at) {
     Read& r = gReads[gReadIn % 16]; if (r.used) { romRead(rom, p, n, at); return nullptr; } if (!r.event) r.event = kernelEvent("read", false); kernelClear(r.event);
     r.rom = rom; r.p = p; r.n = n; r.at = at; r.done = false; r.used = true; gReadIn++; sceKernelSignalSema(gReadGo, 1); return r.event;
@@ -47,9 +47,14 @@ void hostHeard(int) { for (Read& r : gReads) if (r.used && r.done) { r.used = fa
 // what the screens' buttons and the glass are for the program
 void hostInput() {
     SceCtrlData c; if (sceCtrlPeekBufferPositive(0, &c, 1) < 0) return; static const struct { u32 v, p; } k[] = {{SCE_CTRL_CIRCLE, 1}, {SCE_CTRL_CROSS, 2}, {SCE_CTRL_SELECT, 4}, {SCE_CTRL_START, 8}, {SCE_CTRL_RIGHT, 16}, {SCE_CTRL_LEFT, 32}, {SCE_CTRL_UP, 64}, {SCE_CTRL_DOWN, 128}, {SCE_CTRL_RTRIGGER, 256}, {SCE_CTRL_LTRIGGER, 512}, {SCE_CTRL_TRIANGLE, 1024}, {SCE_CTRL_SQUARE, 2048}};
-    if (menuPad(c.buttons)) { gPad = 0; gPadX = gPadY = 0; gTouch = false; return; }
+    if (menuPad(c.buttons)) { gPad = 0; gPadX = gPadY = gPadCX = gPadCY = 0; gTouch = false; return; }
     u32 p = 0; for (auto& x : k) if (c.buttons & x.v) p |= x.p; gPad = p;
     auto stick = [](int v) { v -= 128; if (v > -24 && v < 24) return 0; v = (v > 0 ? v - 24 : v + 24) * 156 / 100; return v > 156 ? 156 : v < -156 ? -156 : v; }; gPadX = (s16)stick(c.lx); gPadY = (s16)-stick(c.ly);
+    if (gModOn) { // the mod has the second stick for the camera and ZL and ZR for objects
+        gPadCX = (s16)stick(c.rx); gPadCY = (s16)-stick(c.ry); gTouch = false; int m = menuTriggers(); SceTouchData t; const int port = m == 2 ? SCE_TOUCH_PORT_BACK : SCE_TOUCH_PORT_FRONT;
+        if (m && sceTouchPeek(port, &t, 1) >= 0) for (u32 i = 0; i < t.reportNum; i++) gPad |= t.report[i].x < 960 ? 0x4000 : 0x8000;
+        return;
+    }
     static int was; int side = c.rx > 220 ? 1 : c.rx < 36 ? -1 : 0; if (side && !was) menuSetLower((menuLower() + 3 + side) % 3); was = side;
     SceTouchData t; float r[4]; lowerScreen(r); gTouch = false; if (r[2] > 0 && sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) >= 0 && t.reportNum > 0) { float x = (t.report[0].x / 2.f - r[0]) / r[2], y = (t.report[0].y / 2.f - r[1]) / r[3]; if (x >= 0 && x < 1 && y >= 0 && y < 1) { gTouch = true; gTouchX = (u16)(x * 320); gTouchY = (u16)(y * 240); } }
 }
@@ -85,6 +90,10 @@ static int systemLanguage() { // the 3DS's number for the console's
     SceAppUtilInitParam i; SceAppUtilBootParam b; memset(&i, 0, sizeof i); memset(&b, 0, sizeof b); sceAppUtilInit(&i, &b); int l = 1; sceAppUtilSystemParamGetInt(SCE_SYSTEM_PARAM_ID_LANG, &l);
     switch (l) { case SCE_SYSTEM_PARAM_LANG_FRENCH: return 2; case SCE_SYSTEM_PARAM_LANG_GERMAN: return 3; case SCE_SYSTEM_PARAM_LANG_ITALIAN: return 4; case SCE_SYSTEM_PARAM_LANG_SPANISH: return 5; default: return 1; }
 }
+static void modOptions() { // the mod's own options, if it has none yet: as it makes them, but for the shape of the screen
+    const char* p = DIR "/saves/modopts.dat"; SceIoStat st; if (sceIoGetstat(p, &st) >= 0) return; u8 d[448] = {'R', 'L', 'G', 2, 4, 1, 1, 2, 3, 4, 1, 2, 0, 0, 1, 1, 4, 1}; if (menuWide()) d[0x1D] = 0xA0;
+    SceUID f = sceIoOpen(p, SCE_O_WRONLY | SCE_O_CREAT, 0777); if (f >= 0) { sceIoWrite(f, d, sizeof d); sceIoClose(f); }
+}
 static std::string find() {
     SceUID d = sceIoDopen(DIR); std::string r; if (d < 0) return r; SceIoDirent e;
     for (memset(&e, 0, sizeof e); r.empty() && sceIoDread(d, &e) > 0; memset(&e, 0, sizeof e)) { std::string n = e.d_name; if (n.size() > 4) { std::string x = n.substr(n.size() - 4); for (char& c : x) c = (char)tolower(c); if (x == ".3ds" || x == ".cci" || x == ".cxi") r = std::string(DIR "/") + n; } }
@@ -94,14 +103,16 @@ int main() {
     scePowerSetArmClockFrequency(444); scePowerSetBusClockFrequency(222); scePowerSetGpuClockFrequency(222); scePowerSetGpuXbarClockFrequency(166);
     sceIoMkdir("ux0:data", 0777); sceIoMkdir(DIR, 0777); for (const char* n : {"/log.txt", "/out.txt", "/oot3d_log.txt", "/oot3d_out.txt"}) sceIoRemove((std::string(DIR) + n).c_str());
     psvDebugScreenInit(); gLog = sceIoOpen(DIR "/oot3d_log.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777); freopen(DIR "/oot3d_out.txt", "w", stdout); setvbuf(stdout, nullptr, _IONBF, 0);
-    say("ctr-vita, test 7: with sound.\n\n");
+    say("ctr-vita, test 8: on one screen.\n\n");
     static std::string rom = find(); if (rom.empty()) { say("No game: put your own copy (.3ds or .cci, decrypted) in " DIR "\n"); hostEnd(1); }
     say("game: %s\n", rom.c_str()); gSaves = DIR "/saves";
     if (!memoryInit()) { say("no memory\n"); hostEnd(2); }
     say("memory: program %08x linear %08x\n", (u32)(uintptr_t)gProgram.at, (u32)(uintptr_t)gLinear.at);
+    menuLoad(); if (menuSingle()) gModAt = DIR; if (gModAt) say("looking for the SingleScreen mod...\n");
     if (!programLoad(rom.c_str())) { say("it does not load\n"); hostEnd(3); }
-    say("loaded in %.1f s\n", now() / 1e6); sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG); sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START); sceIoMkdir(DIR "/saves", 0777);
-    menuLoad(); gLanguage = menuLanguage() ? menuLanguage() : systemLanguage(); say("language: %d\n", gLanguage);
+    say("loaded in %.1f s\n", now() / 1e6); sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG); sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START); sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START); sceIoMkdir(DIR "/saves", 0777);
+    say("single screen: %s\n", gModOn ? "yes, with the mod" : menuSingle() ? "no: put the mod's zip (SingleScreen 3.3.1) in " DIR : "off"); if (gModOn) modOptions();
+    gLanguage = menuLanguage() ? menuLanguage() : systemLanguage(); say("language: %d\n", gLanguage);
     gWake = sceKernelCreateSema("wake", 0, 0, 1, nullptr); gReadGo = sceKernelCreateSema("read", 0, 0, 64, nullptr); gWorkGo = sceKernelCreateSema("work", 0, 0, 300, nullptr);
     gpuInit(); start("files", reader, SCE_KERNEL_CPU_MASK_USER_2, 10, 64 << 10); start("picture", worker, SCE_KERNEL_CPU_MASK_USER_1, 0, 512 << 10); audioInit(); gText = false; kernelRun(); hostEnd(5);
 }
