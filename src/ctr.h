@@ -71,3 +71,4 @@ void servicesDspDone();
 void hostWake();                         // from another thread: hostIdle is to return
 void kernelPost(int what);               // from another thread: 0-6 the GPU's interrupts, 7 the sound chip's, 8 on: hostHeard
 void hostHeard(int what);
+void romPrograms();

@@ -1,3 +1,4 @@
+#include "render.h"
 #include <functional>
 // The console's services the program talks to.
 #include "ctr.h"
@@ -35,6 +36,12 @@ static int romOpen() { return open(gRom, O_RDONLY); }
 u32 romRead(int f, void* p, u32 n, u64 at) { u32 got; if (modOverlay(f, p, n, at, got)) return got; ssize_t r = pread64(f, p, n, (off64_t)at); return r < 0 ? 0 : (u32)r; }
 static void romClose(int f) { close(f); }
 #endif
+void romPrograms() { // the vertex programs are files of the game (*.shbin)
+    int f = romOpen(); if (f < 0) return; u32 h[10]; if (romRead(f, h, 40, gRomfs) != 40 || h[0] != 0x28 || h[8] > 4 << 20) { printf("romfs: not as thought\n"); return; }
+    std::vector<u8> t(h[8]), d; romRead(f, t.data(), h[8], gRomfs + h[7]); int n = 0;
+    for (u32 o = 0; o + 32 <= t.size();) { u32 e[8]; memcpy(e, &t[o], 32); if (o + 32 + e[7] > t.size()) break; const u8* w = &t[o + 32]; bool is = e[7] > 12; static const char x[] = ".shbin"; for (u32 i = 0; is && i < 6; i++) is = w[e[7] - 12 + i * 2] == (u8)x[i]; if (is && e[4] < 1 << 16) { d.resize(e[4]); romRead(f, d.data(), e[4], gRomfs + h[9] + (((u64)e[3]) << 32 | e[2])); renderProgram(d.data(), (u32)d.size()); n++; } o += 32 + ((e[7] + 3) & ~3u); }
+    printf("vertex programs: %d files\n", n);
+}
 static std::string path(const u32 type, u32 size, u32 at) {
     std::string s; if (type == 3) s.assign((const char*)(uintptr_t)at, size); else if (type == 4) for (u32 i = 0; i + 1 < size; i += 2) { u16 c = *(u16*)(uintptr_t)(at + i); if (c) s += (char)c; }
     s = s.c_str(); if (s.find("..") != std::string::npos) return "";

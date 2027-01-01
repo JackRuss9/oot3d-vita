@@ -1,6 +1,7 @@
 // The settings, as in the other ports: D-pad right and Square. settings.txt in the game's folder is made with the
 // defaults at the first start and written when the menu closes. Drawn over the finished picture.
 #include "vita.h"
+#include "moment.h"
 #include "../src/ctr.h"
 #include "font8x16.h"
 #include <psp2/ctrl.h>
@@ -10,15 +11,17 @@
 struct Item { const char *key, *label; const char* const* names; int count, def, value; bool next; };
 static const char* const kLanguage[] = {"AUTO (THE CONSOLE'S)", "ENGLISH", "FRANCAIS", "DEUTSCH", "ITALIANO", "ESPANOL"};
 static const char* const kOnOff[] = {"OFF", "ON"}; static const char* const kShape[] = {"5:3 (THE 3DS'S)", "16:9 (WHOLE SCREEN)"};
+static const char* const kCapture[] = {"OFF", "THE PICTURE", "AND THE LAST SECOND"};
 static const char* const kLower[] = {"SMALL, IN A CORNER", "LARGE", "HIDDEN"};
 static const char* const kTouch[] = {"OFF", "FRONT TOUCH: LEFT, RIGHT", "REAR TOUCH: LEFT, RIGHT", "FRONT AND REAR TOUCH"};
-enum { GYRO, LANGUAGE, LOWER, SHAPE, FPS, SINGLE, TRIGGERS, COUNT };
-static Item gItems[COUNT] = {{"gyroscope", "GYROSCOPE", kOnOff, 2, 1, 1}, {"language", "LANGUAGE (NEXT START)", kLanguage, 6, 0, 0}, {"lower_screen", "LOWER SCREEN", kLower, 3, 0, 0}, {"screen", "SCREEN", kShape, 2, 1, 1}, {"show_fps", "SHOW FPS", kOnOff, 2, 0, 0}, {"single_screen", "SINGLE SCREEN MOD (NEXT START)", kOnOff, 2, 1, 1}, {"zl_zr", "ZL AND ZR", kTouch, 4, 3, 3}};
+enum { CAPTURE, ORDER, GYRO, TEXT, KEEP, LANGUAGE, LOWER, NATIVE, SHAPE, FPS, SINGLE, TRIGGERS, COUNT };
+static Item gItems[COUNT] = {{"capture", "CAPTURE WITH L AND R", kCapture, 3, 0, 0}, {"draw_order", "DRAW SOLID THINGS FIRST (FASTER)", kOnOff, 2, 1, 1}, {"gyroscope", "GYROSCOPE", kOnOff, 2, 1, 1}, {"hd_text", "HD TEXT", kOnOff, 2, 1, 1}, {"keep_vertices", "KEEP VERTICES (FASTER)", kOnOff, 2, 1, 1}, {"language", "LANGUAGE (NEXT START)", kLanguage, 6, 0, 0}, {"lower_screen", "LOWER SCREEN", kLower, 3, 0, 0}, {"native_textures", "NATIVE TEXTURES (FASTER)", kOnOff, 2, 1, 1}, {"screen", "SCREEN", kShape, 2, 1, 1}, {"show_fps", "SHOW FPS", kOnOff, 2, 0, 0}, {"single_screen", "SINGLE SCREEN MOD (NEXT START)", kOnOff, 2, 1, 1}, {"zl_zr", "ZL AND ZR", kTouch, 4, 3, 3}};
 static const char* kFile = "ux0:data/oot3d/settings.txt"; static volatile bool gOpen; static int gAt; static bool gChanged;
+int menuCapture() { return gItems[CAPTURE].value; } bool menuOrder() { return gItems[ORDER].value; } bool menuNative() { return gItems[NATIVE].value; } bool menuKeep() { return gItems[KEEP].value; } bool menuText() { return gItems[TEXT].value; } bool menuMap() { return false; }
 int menuLanguage() { return gItems[LANGUAGE].value; } bool menuFps() { return gItems[FPS].value; } bool menuWide() { return gItems[SHAPE].value; } int menuLower() { return gModOn ? 2 : gItems[LOWER].value; } bool menuGyro() { return gItems[GYRO].value; } bool menuSingle() { return gItems[SINGLE].value; } int menuTriggers() { return gItems[TRIGGERS].value; }
 void menuSetLower(int v) { gItems[LOWER].value = v; gChanged = true; }
 void menuSave() {
-    FILE* f = fopen(kFile, "w"); if (!f) return; fprintf(f, "# Ocarina of Time 3D for the Vita\nversion=11\n");
+    FILE* f = fopen(kFile, "w"); if (!f) return; fprintf(f, "# Ocarina of Time 3D for the Vita\nversion=12\n");
     for (const Item& i : gItems) { fprintf(f, "# %s:", i.label); for (int k = 0; k < i.count; k++) fprintf(f, " %d %s%s", k, i.names[k], k + 1 < i.count ? "," : ""); fprintf(f, " (default %d)\n%s=%d\n", i.def, i.key, i.value); } fclose(f); gChanged = false;
 }
 void menuLoad() {
@@ -42,7 +45,8 @@ static volatile int gFps; void menuSetFps(int f) { gFps = f; }
 void menuDraw(void* at) { // by the display's thread
     uint32_t* p = (uint32_t*)at; char b[128];
     if (menuFps()) { snprintf(b, sizeof b, "%d FPS", gFps); shade(p, 0, 0, 80, 20); menuText(p, 6, 2, 0xFFFFFFFF, b); }
-    if (!gOpen) return; const int x = 130, y = 110, w = 700, h = 100 + COUNT * 26; shade(p, x, y, w, h);
+    if (const char* t = momentSays()) { shade(p, 330, 500, 300, 24); menuText(p, 344, 504, 0xFFFFFFFF, t); }
+    if (!gOpen) return; const int row = COUNT > 13 ? 22 : 26, x = 110, w = 740, h = 90 + COUNT * row, y = (544 - h) / 2; shade(p, x, y, w, h);
     menuText(p, x + 20, y + 14, 0xFFFFFFFF, "SETTINGS"); menuText(p, x + 20, y + h - 30, 0xFFC0C0C0, "UP, DOWN: CHOOSE   LEFT, RIGHT: CHANGE   CIRCLE: CLOSE");
-    for (int i = 0; i < COUNT; i++) { const Item& t = gItems[i]; int r = y + 46 + i * 26; uint32_t c = i == gAt ? 0xFFFFFFFF : 0xFFB0B0B0; if (i == gAt) menuText(p, x + 6, r, c, ">"); menuText(p, x + 20, r, c, t.label); menuText(p, x + 370, r, t.value == t.def ? (i == gAt ? 0xFFC0C0C0 : 0xFF909090) : 0xFF60E060, t.names[t.value]); }
+    for (int i = 0; i < COUNT; i++) { const Item& t = gItems[i]; int r = y + 42 + i * row; uint32_t c = i == gAt ? 0xFFFFFFFF : 0xFFB0B0B0; if (i == gAt) menuText(p, x + 6, r, c, ">"); menuText(p, x + 20, r, c, t.label); menuText(p, x + 390, r, t.value == t.def ? (i == gAt ? 0xFFC0C0C0 : 0xFF909090) : 0xFF60E060, t.names[t.value]); }
 }

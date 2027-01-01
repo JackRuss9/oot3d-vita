@@ -92,13 +92,21 @@ Opened with **D-pad right + Square**, and kept in
 
 | Setting | Values | Default |
 | --- | --- | --- |
+| Capture with L and R | off, the picture, the picture and the last second | off |
+| Draw solid things first (faster) | off, on | on |
 | Gyroscope | off, on | on |
+| HD text (without the mod, which has its own) | off, on | on |
+| Keep vertices (faster) | off, on | on |
 | Language (next start) | Auto (the console's), English, French, German, Italian, Spanish | Auto |
 | Lower screen (without the mod) | small, large, hidden | small |
+| Native textures (faster) | off, on | on |
 | Screen | 5:3, 16:9 | 16:9 |
 | Show FPS | off, on | off |
 | Single screen mod (next start) | off, on | on |
 | ZL and ZR (with the mod) | off, front touch, rear touch, front and rear | front and rear |
+
+Captures are in `ux0:data/oot3d/captures/`. The `.bin` files there have data of the
+game: do not publish them.
 
 Saved games are in `ux0:data/oot3d/saves/`.
 

@@ -135,10 +135,12 @@ extern const int kStacks; extern const u32 kStackSize; extern u8* gStacks;
 void backtrace(u32* r) { u32* sp = (u32*)(uintptr_t)r[10]; printf("  from"); int k = 0; // (what looks like a way back)
     for (int i = 0; i < 400 && k < 14 && sp + i < (u32*)(gStacks + kStacks * kStackSize); i++) { u32 v = sp[i] - (u32)(uintptr_t)gProgram.at; if (v > 4 && v < 0x3f9000 && !(v & 3) && (*(u32*)(gProgram.at + v - 4) >> 24 & 15) == 11) { printf(" %06x", v + 0x100000); k++; } }
     printf("\n"); }
+volatile u32 gLastCall, gLastSite; // for who looks whether the program goes on
 u32 ctrSvc(u32 n, u32* r) {
     if (n >= 0x100) { gHooks[n - 0x100].run(r); return 0; }
     Thread* t = gCurrent; gTicks = hostTicks(gTicks + 300); gCalls[n & 63]++;
     hear(); if (nextTime() <= gTicks) timeTo(gTicks);
+    if (n < 0x100) { gLastCall = n; gLastSite = site(r); }
     if (gTrace > 1) printf("%06x [%2d] svc %02x %08x %08x %08x %08x %08x\n", site(r), (int)(std::find(gThreads.begin(), gThreads.end(), t) - gThreads.begin()), n, r[0], r[1], r[2], r[3], r[4]);
 #ifndef __vita__
     { static int at = -2, k; if (at == -2) at = getenv("CTR_AT") ? atoi(getenv("CTR_AT")) : -1;

@@ -3,6 +3,7 @@
 #ifndef __vita__
 // On a PC, for looking at the program with no console: no picture; the GPU's work is listed or kept in a file.
 #include "ctr.h"
+#include "hud.h"
 #include "pica.h"
 #include "dsp.h"
 #include <cstdlib>
@@ -14,24 +15,46 @@ extern u64 gRead; extern u32 gPad;
 static std::map<u64, std::string> gRecipes; static FILE* gList; static int gScene = -1;
 int devTexture(int old, int, int, int, const u32* const*) { static int n; return old < 0 ? n++ : old; }
 int devAlpha(int old, int w, int h, int l, const u8*, bool) { return devTexture(old, w, h, l, nullptr); }
+int devNative(int old, int w, int h, int l, const u8*, u32) { return devTexture(old, w, h, l, nullptr); }
 void devDrop(int) {}
-int devFog(int old, const float*) { return old < 0 ? 0 : old; }
-void devDraw(const Draw&) { if (gList) for (bool v : {true, false}) { const Recipe& q = recipeNow(v); if (!gRecipes.count(q.key)) { std::string l = recipeLine(q); gRecipes[q.key] = l; fprintf(gList, "%s # %d\n", l.c_str(), gScene); fflush(gList); } } }
-static FILE* gWave; static int gFrame, gStop = 300, gDumpAt = -1; static FILE* gDump; static u64 gHash; static u32 gLists, gBytes, gKinds[8];
+int devTarget(int, int) { static int n = 1 << 20; return n++; }
+void devCopy(int, int, float, float) {}
+void devClear(u32) {}
+void devClearDepth() {}
+int devFog(int old, const float*, int) { return old < 0 ? 0 : old; }
+static bool gTr[2]; static int gDr[2], gPresents; extern int gFrameNow;
+#include <array>
+#include <unordered_map>
+// STILL=1: whether what is drawn from stays as it is between the program's notices of having written
+static std::vector<std::array<u32, 3>> gNotices; static u32 gNotice = 1; static u32 gNoticeBytes;
+void renderTouched(u32, u32); u32 toPhysical(const void*); extern int gFrameNow; int gOffSay;
+void gpuTouched(const void* p, u32 n) { static const bool real = getenv("REAL"); if (real) { if (u32 a = toPhysical(p)) renderTouched(a, n); static int now; if (gFrameNow != now) { now = gFrameNow; renderFrame(); } static int last; if (gFrameNow >= last + 200) { printf("COST frame %d: a frame %.1f hashes of %.1f KB, %.1f notices of %.0f KB\n", gFrameNow, gCost.hashes / 200., gCost.bytes / 204800., gCost.notices / 200., gCost.noticed / 200.); memset(&gCost, 0, sizeof gCost); last = gFrameNow; } } if (getenv("OFFS")) { static int k; if (gFrameNow >= 2700 && k++ < 40) printf("NOTICE frame %d %08x %x\n", gFrameNow, toPhysical(p), n); if (u32 a = toPhysical(p)) renderTouched(a, n); } if (!getenv("STILL")) return; u32 a = (u32)(uintptr_t)p; gNotice++; gNoticeBytes += n; if (gNotices.size() > 4000) gNotices.erase(gNotices.begin(), gNotices.begin() + 2000); gNotices.push_back({a, a + n, gNotice}); }
+static void still(const Draw& d) {
+    struct Seen { u64 hash; u32 when; int frame; }; static std::unordered_map<u64, Seen> all; static u64 same, touched, changed, broken, fresh, bytes; static int last;
+    for (int i = 0; i < d.streams; i++) { const Stream& s = d.stream[i]; if (!s.size) continue; u64 h = 7; const u8* b = s.at; for (u32 k = 0; k < s.size; k++) h = (h ^ b[k]) * 0x100000001b3ull; u64 key = (u64)(u32)(uintptr_t)s.at << 32 | s.size; auto it = all.find(key); if (it == all.end()) { fresh += s.size; all[key] = {h, gNotice, gFrameNow}; continue; }
+        Seen& q = it->second; bool t = false; for (size_t j = gNotices.size(); j-- && gNotices[j][2] > q.when;) if (gNotices[j][0] < (u32)(uintptr_t)s.at + s.size && (u32)(uintptr_t)s.at < gNotices[j][1]) { t = true; break; }
+        if (h == q.hash) (t ? touched : same) += s.size; else if (t) changed += s.size; else { broken += s.size; static int said; if (gFrameNow - q.frame <= 3 && said++ < 300) printf("BROKEN %p %u frame %d, seen in %d\n", s.at, s.size, gFrameNow, q.frame); } q = {h, gNotice, gFrameNow}; }
+    if (gFrameNow >= last + 200) { printf("STILL frame %d: same %llu KB, noticed but the same %llu, changed %llu, changed with no notice %llu, new %llu; notices %u KB in %u\n", gFrameNow, same >> 10, touched >> 10, changed >> 10, broken >> 10, fresh >> 10, gNoticeBytes >> 10, gNotice); same = touched = changed = broken = fresh = 0; gNoticeBytes = 0; last = gFrameNow; }
+}
+void devDraw(const Draw& d) { static const bool st = getenv("STILL"); if (st) still(d); if (d.off < 0) { if (gTr[d.target]) { gPresents++; if (getenv("SEQ")) printf("seq %d present before a draw on %d, had %d %d draws%s%s\n", gFrameNow, d.target, gDr[0], gDr[1], gTr[0] ? " upper" : "", gTr[1] ? " lower" : ""); gTr[0] = gTr[1] = false; gDr[0] = gDr[1] = 0; } gDr[d.target]++; }
+    if (gList) for (bool v : {true, false}) { const Recipe& q = recipeNow(v); if (!gRecipes.count(q.key)) { std::string l = recipeLine(q); gRecipes[q.key] = l; fprintf(gList, "%s # %d\n", l.c_str(), gScene); fflush(gList); } } }
+static FILE* gWave; int gFrameNow; static int gFrame, gStop = 300, gDumpAt = -1; static FILE* gDump; static u64 gHash; static u32 gLists, gBytes, gKinds[8];
 static u64 hash(u64 h, const void* p, size_t n) { const u8* b = (const u8*)p; while (n--) h = (h ^ *b++) * 0x100000001b3ull; return h; }
 void keepState() {
         if (getenv("CTR_STATE")) { FILE* f = fopen(getenv("CTR_STATE"), "wb"); const Region all[] = {gProgram, gData, gMod, gHeap, gLinear, gVram, gShared, {gTls.at - 0x82000, 0xA0000}, {gStackTop - 0x100000, 0x100000}};
             for (const Region& r : all) { u32 h[2] = {(u32)(uintptr_t)r.at, r.size}; fwrite(h, 4, 2, f); fwrite(r.at, 1, r.size, f); } fclose(f); }
 }
 void gpuCommand(const u32* c) {
-    u32 k = c[0] & 0xFF; if (k < 8) gKinds[k]++;
+    u32 k = c[0] & 0xFF; if (k < 8) gKinds[k]++; if (getenv("KINDS")) { static u32 n[8], b[8]; static int last; if (k < 8) { n[k]++; b[k] += k == 0 ? c[3] : k == 1 ? c[2] : 0; } if (gFrame >= last + 200) { last = gFrame; printf("KINDS %d:", gFrame); for (int i = 0; i < 5; i++) printf(" %d: %.1f x, %.1f KB;", i, n[i] / 200., b[i] / 204800.); printf("\n"); memset(n, 0, sizeof n); memset(b, 0, sizeof b); } }
+    if (getenv("SEQ")) { int k = c[0] & 0xFF; if (k == 3) printf("seq %d transfer %08x>%08x %x %x %x\n", gFrame, toPhysical((void*)(uintptr_t)c[1]), toPhysical((void*)(uintptr_t)c[2]), c[3], c[4], c[5]); else if (k == 2) printf("seq %d fill %08x %x, %08x %x (%x)\n", gFrame, toPhysical((void*)(uintptr_t)c[1]), c[2], toPhysical((void*)(uintptr_t)c[4]), c[5], c[7]); }
     if (gDump) fwrite(c, 4, 8, gDump);
     if (gDump) { u32 m[3] = {toPhysical((void*)(uintptr_t)c[1]), toPhysical((void*)(uintptr_t)c[2]), 0}; fwrite(m, 4, 3, gDump); }
+    gFrameNow = gFrame; if (k == 2 || k == 3) { u32 q[8]; memcpy(q, c, 32); if (c[1]) q[1] = toPhysical((void*)(uintptr_t)c[1]); if (k == 3) q[2] = toPhysical((void*)(uintptr_t)c[2]); if (k == 2 && c[1]) rFill(q); else if (k == 3 && c[5] & 0x20) rTransfer(q); }
     if (k == 1) picaRun((const u32*)(uintptr_t)c[1], c[2] / 4);
     if (k == 0) { u8* to = (u8*)(uintptr_t)c[2]; memmove(to, (void*)(uintptr_t)c[1], c[3]); gspInterrupt(6); }
     else if (k == 1) { gLists++; gBytes += c[2]; gHash = hash(gHash, (void*)(uintptr_t)c[1], c[2]); if (gDump) fwrite((void*)(uintptr_t)c[1], 1, c[2], gDump); gspInterrupt(5); }
     else if (k == 2) { bool two = c[1] && c[4]; if (c[1] && !two) gspInterrupt(0); if (c[4]) gspInterrupt(two ? 0 : 1); }
-    else if (k == 3 || k == 4) gspInterrupt(4);
+    else if (k == 3 || k == 4) { if (k == 3 && !(c[5] & 0x20)) { rShown(toPhysical((void*)(uintptr_t)c[1]), (c[4] >> 16) == 320); gTr[(c[4] >> 16) == 320 ? 1 : 0] = true; } gspInterrupt(4); }
 }
 static int gMonkey; extern s16 gPadX, gPadY, gPadCX; extern bool gTouch; extern u16 gTouchX, gTouchY;
 // From place to place, by the program's own table of entrances: -g first:last (scenes), child and grown
@@ -64,13 +87,14 @@ void gpuVblank() {
     shut();
     if (gLists) { printf("%4d: %u lists %u bytes %016llx read %llu\n", gFrame, gLists, gBytes, (unsigned long long)gHash, (unsigned long long)gRead); fflush(stdout); }
     gLists = gBytes = 0; gHash = 0xcbf29ce484222325ull; gFrame++; monkey(); walk();
-    static int kept; if (gDump && ++kept == 2) { fclose(gDump); gDump = nullptr; kept = 0; } // (a frame is two of these)
-    if (gDumpAt > 0 && gFrame % gDumpAt == 0) { { char n[32]; snprintf(n, sizeof n, "frame%d.bin", gFrame); gDump = fopen(n, "wb"); } fwrite(gLinear.at, 1, gLinear.size, gDump); fwrite(gVram.at, 1, gVram.size, gDump); fwrite(&gPica, 1, sizeof gPica, gDump); }
+    static int kept; static const int most = getenv("DUMPS") ? atoi(getenv("DUMPS")) : 2; if (gDump && ++kept == most) { fclose(gDump); gDump = nullptr; kept = 0; } // (a frame is two of these)
+    static const int from = getenv("FROM") ? atoi(getenv("FROM")) : 0; if (gDumpAt > 0 && gFrame >= from && gFrame % gDumpAt == 0) { { char n[32]; snprintf(n, sizeof n, "frame%d.bin", gFrame); gDump = fopen(n, "wb"); } fwrite(gLinear.at, 1, gLinear.size, gDump); fwrite(gVram.at, 1, gVram.size, gDump); fwrite(&gPica, 1, sizeof gPica, gDump); }
     if (gFrame >= gStop) {
-        keepState(); if (gWave) fclose(gWave); fflush(stdout); _exit(0); }
+        if (getenv("STACKS")) {} keepState(); if (gWave) fclose(gWave); fflush(stdout); _exit(0); }
 }
 #include <signal.h>
 #include <ucontext.h>
+static bool gWords = getenv("WORDS");
 void backtrace(u32* r);
 static u32 old(u32 a) { if (a - (u32)(uintptr_t)gMod.at < gMod.size) return a - (u32)(uintptr_t)gMod.at + 0x5C7000; if (a - (u32)(uintptr_t)gProgram.at < 0x3F9000) return a - (u32)(uintptr_t)gProgram.at + 0x100000; if (a - (u32)(uintptr_t)gData.at < gData.size) return a - (u32)(uintptr_t)gData.at + 0x4F9000; return a; }
 #include <sys/mman.h>
@@ -82,6 +106,7 @@ static void fault(int, siginfo_t* i, void* c) {
     auto& m = ((ucontext_t*)c)->uc_mcontext; u32* r = (u32*)&m.arm_r0;
     printf("fault: pc %06x lr %06x at %08x\n", old(m.arm_pc), old(m.arm_lr), (u32)(uintptr_t)i->si_addr);
     for (int k = 0; k < 14; k++) printf(" r%d %08x(%06x)", k, r[k], old(r[k])); printf("\n"); fflush(stdout);
+    if (gWords) { u32* q = (u32*)(uintptr_t)m.arm_sp; for (int i = 0; i < 90; i++) { u32 v = q[i]; if (i % 10 == 0) printf("\n "); printf(" %x", v); continue; if (v >= 0x100010 && v < 0x61c000) { u32 w = *(u32*)place((v & ~3u) - 4); if ((w >> 24 & 15) == 11 || (v & 1)) printf(" %x:%06x", i * 4, v); } } printf("\n"); }
     u32 f[11] = {}; f[10] = m.arm_sp; if (m.arm_sp) backtrace(f); fflush(stdout); _exit(9);
 }
 u64 hostTicks(u64 t) { return t; }
@@ -99,13 +124,14 @@ u32 romRead(int f, void* p, u32 n, u64 at);
 Obj* hostRead(int f, void* p, u32 n, u64 at) { romRead(f, p, n, at); return nullptr; }
 void hostDspFrame() { s16 b[320]; dspFrame(b); if (gWave) fwrite(b, 4, 160, gWave); servicesDspDone(); }
 void hostInput() {}
-void gpuTouched(const void*, u32) {}
+
 void hostEnd(int why) { if (gWave) fclose(gWave); fflush(stdout); _exit(why); }
 void hostClear(void* p, u32 n) { __builtin___clear_cache((char*)p, (char*)p + n); }
 int main(int n, char** v) {
     setvbuf(stdout, nullptr, _IOFBF, 65536);
     for (int i = 2; i < n; i++) { if (!strcmp(v[i], "-t")) gTrace++; else if (!strcmp(v[i], "-o")) gModAt = v[++i]; else if (!strcmp(v[i], "-n")) gStop = atoi(v[++i]); else if (!strcmp(v[i], "-l")) gList = fopen(v[++i], "a"); else if (!strcmp(v[i], "-g")) { sscanf(v[++i], "%d:%d", &gFrom, &gTo); gHooks.push_back({0x417014, state}); extern bool gDspQuick; gDspQuick = true; gStop = 1 << 30; } else if (!strcmp(v[i], "-w")) gWave = fopen(v[++i], "wb"); else if (!strcmp(v[i], "-m")) gMonkey = atoi(v[++i]); else if (!strcmp(v[i], "-d")) gDumpAt = atoi(v[++i]); }
     if (!memoryInit() || !programLoad(v[1])) return 1;
+    romPrograms();
     if (getenv("LEARN")) learn(v[1]);
     struct sigaction a = {}; a.sa_sigaction = fault; a.sa_flags = SA_SIGINFO | SA_ONSTACK; sigaction(SIGSEGV, &a, nullptr); sigaction(SIGILL, &a, nullptr); sigaction(SIGBUS, &a, nullptr);
     fflush(stdout); kernelRun();

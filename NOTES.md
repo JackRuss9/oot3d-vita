@@ -93,3 +93,17 @@ ADPCM, filters, mixing, delay) is written again and runs on another core.
 - `-g first:last` walks through the scenes. `-l file` keeps the recipes of the
   graphics programs, and `-d N` keeps frames that `pc/gl.cpp` draws with OpenGL.
 - `-o folder` looks for the mod there.
+
+## v0.12: what the other ports had learnt
+
+- The parts that draw (`src/pica`, `render`, `shader`, `vs`, `text`, `vita/gxm`, `moment`) are now the same as in Majora's Mask 3D,
+  A Link Between Worlds and Super Mario 3D Land. `src/game.h` has what differs, and `src/hud.h` is empty here: the mod
+  puts all on one screen by itself.
+- Solid things are drawn first, then those with holes, then what is blended, with the stencil where the order matters. Textures go to
+  the GPU in their own format when it has it. Vertices that do not change are kept. What is still is not looked at whole again.
+- What the 3DS copies from one picture to a texture is done by the GPU, and it was not done at all before.
+- All graphics programs are in `shaders.bin`, which is read whole at the start.
+- A picture half made is never shown.
+- The letters are drawn again from a free font (`src/text.cpp`), as in Majora's Mask 3D: both games keep them in the same way.
+- This game fills no memory to clear its upper screen: it draws over it. Where that screen is, for telling it from a texture that is drawn in, is
+  learnt from where it is shown (`rShown`). The mod draws it somewhere else than the game's first fill, and all of it was taken for a texture.
