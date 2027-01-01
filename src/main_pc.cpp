@@ -33,7 +33,7 @@ static void still(const Draw& d) {
     struct Seen { u64 hash; u32 when; int frame; }; static std::unordered_map<u64, Seen> all; static u64 same, touched, changed, broken, fresh, bytes; static int last;
     for (int i = 0; i < d.streams; i++) { const Stream& s = d.stream[i]; if (!s.size) continue; u64 h = 7; const u8* b = s.at; for (u32 k = 0; k < s.size; k++) h = (h ^ b[k]) * 0x100000001b3ull; u64 key = (u64)(u32)(uintptr_t)s.at << 32 | s.size; auto it = all.find(key); if (it == all.end()) { fresh += s.size; all[key] = {h, gNotice, gFrameNow}; continue; }
         Seen& q = it->second; bool t = false; for (size_t j = gNotices.size(); j-- && gNotices[j][2] > q.when;) if (gNotices[j][0] < (u32)(uintptr_t)s.at + s.size && (u32)(uintptr_t)s.at < gNotices[j][1]) { t = true; break; }
-        if (h == q.hash) (t ? touched : same) += s.size; else if (t) changed += s.size; else { broken += s.size; static int said; if (gFrameNow - q.frame <= 3 && said++ < 300) printf("BROKEN %p %u frame %d, seen in %d\n", s.at, s.size, gFrameNow, q.frame); } q = {h, gNotice, gFrameNow}; }
+        if (h == q.hash) (t ? touched : same) += s.size; else if (t) changed += s.size; else { broken += s.size; static int said; if (gFrameNow - q.frame <= 3 && gFrameNow >= atoi(getenv("STILL")) && said++ < 300) printf("BROKEN %p %u frame %d, seen in %d\n", s.at, s.size, gFrameNow, q.frame); } q = {h, gNotice, gFrameNow}; }
     if (gFrameNow >= last + 200) { printf("STILL frame %d: same %llu KB, noticed but the same %llu, changed %llu, changed with no notice %llu, new %llu; notices %u KB in %u\n", gFrameNow, same >> 10, touched >> 10, changed >> 10, broken >> 10, fresh >> 10, gNoticeBytes >> 10, gNotice); same = touched = changed = broken = fresh = 0; gNoticeBytes = 0; last = gFrameNow; }
 }
 void devDraw(const Draw& d) { static const bool st = getenv("STILL"); if (st) still(d); if (d.off < 0) { if (gTr[d.target]) { gPresents++; if (getenv("SEQ")) printf("seq %d present before a draw on %d, had %d %d draws%s%s\n", gFrameNow, d.target, gDr[0], gDr[1], gTr[0] ? " upper" : "", gTr[1] ? " lower" : ""); gTr[0] = gTr[1] = false; gDr[0] = gDr[1] = 0; } gDr[d.target]++; }
@@ -60,7 +60,8 @@ static int gMonkey; extern s16 gPadX, gPadY, gPadCX; extern bool gTouch; extern 
 // From place to place, by the program's own table of entrances: -g first:last (scenes), child and grown
 static int gFrom = -1, gTo = -1, gEach = 420; static u8* gPlay; static int gWarpAt;
 static u32& save(u32 o) { return *(u32*)place(0x587958 + o); }
-static void state(u32* r) { gPlay = (u8*)(uintptr_t)r[0]; }
+#include "cheats.h"
+static void state(u32* r) { cheatsTurn(r); gPlay = (u8*)(uintptr_t)r[0]; }
 static void walk() {
     if (gFrom < 0 || gFrame < 3400 || !gPlay) return; *(s16*)&save(0x44) = 0x140; *(s16*)&save(0x42) = 0x140; if (getenv("ITEMS") && gFrame == 3500) { static const u8 k[16] = {0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 12, 13, 14, 15, 16, 17}; memcpy(place(0x587958) + strtoul(getenv("ITEMS"), 0, 16), k, 16); }
     if (getenv("SAVE") && gFrame % 100 == 0) { printf("save"); for (int i = 0x60; i < 0x120; i++) printf(" %02x", place(0x587958)[i]); printf("\n"); fflush(stdout); } gScene = *(s16*)(gPlay + 0x104);
@@ -79,6 +80,7 @@ static void monkey() { // plays, always alike
         r = r * 1103515245 + 12345; gTouch = (r >> 16 & 15) == 0; gTouchX = (r >> 20) % 320; gTouchY = (r >> 12) % 240; }
     if (gFrame % 12 == 6) { gPad = 0; gTouch = false; }
     static const char* keys = getenv("KEYS"); static int from = getenv("KEYSFROM") ? atoi(getenv("KEYSFROM")) : 0; if (keys && gFrame >= from) { gPad = 0; gPadX = gPadY = 0; gTouch = false; for (const char* q = keys; *q;) { char* e; u32 f = (u32)strtoul(q, &e, 10), b = *e == ':' ? (u32)strtoul(e + 1, &e, 16) : 0; if ((u32)gFrame >= f && (u32)gFrame < f + 6) { gPad = b & 0xFFFF; gPadY = b >> 16 & 1 ? 150 : b >> 17 & 1 ? -150 : 0; gPadX = b >> 18 & 1 ? 150 : b >> 19 & 1 ? -150 : 0; } q = *e == ',' ? e + 1 : e; if (*e && *e != ',') break; } } // KEYS=frame:buttons,...
+    { static const char* c = getenv("CHEATS"); static bool first = true; if (first && c) { first = false; for (int i = 0; i < 8 && c[i]; i++) ((bool*)&gCheats)[i] = c[i] == '1'; } cheatsApply(); if (c && gFrame % 200 == 0) { u8* v = place(0x587958); printf("CHEAT %d: hearts %x/%x magic %d %d rupees %d time %x items %02x %02x %02x ammo %d %d %d %d knife %d up %x\n", gFrame, *(u16*)(v + 0x44), *(u16*)(v + 0x42), v[0x46], v[0x47], *(u16*)(v + 0x48), *(u16*)(v + 0xC), v[0x8C], v[0x8E], v[0x8F], v[0xA6], v[0xA7], v[0xA8], v[0xA9], *(u16*)(v + 0x4A), *(u32*)(v + 0xB8)); } } // CHEATS=11111111: ammo, hearts, jump, keys, knife, magic, rupees, time
     static int second = -1; if (second < 0) second = getenv("CSTICK") ? atoi(getenv("CSTICK")) : 0; if (second) gPadCX = (s16)second; // (the second stick held to one side)
 }
 void gpuSwap(int, const u32*) {}
@@ -87,7 +89,7 @@ void gpuVblank() {
     shut();
     if (gLists) { printf("%4d: %u lists %u bytes %016llx read %llu\n", gFrame, gLists, gBytes, (unsigned long long)gHash, (unsigned long long)gRead); fflush(stdout); }
     gLists = gBytes = 0; gHash = 0xcbf29ce484222325ull; gFrame++; monkey(); walk();
-    static int kept; static const int most = getenv("DUMPS") ? atoi(getenv("DUMPS")) : 2; if (gDump && ++kept == most) { fclose(gDump); gDump = nullptr; kept = 0; } // (a frame is two of these)
+    static int kept; static const int most = getenv("DUMPS") ? atoi(getenv("DUMPS")) : 2; if (gDump && ++kept == most) { if (getenv("LATE")) { fseek(gDump, 0, SEEK_SET); fwrite(gLinear.at, 1, gLinear.size, gDump); } fclose(gDump); gDump = nullptr; kept = 0; } // (a frame is two of these)
     static const int from = getenv("FROM") ? atoi(getenv("FROM")) : 0; if (gDumpAt > 0 && gFrame >= from && gFrame % gDumpAt == 0) { { char n[32]; snprintf(n, sizeof n, "frame%d.bin", gFrame); gDump = fopen(n, "wb"); } fwrite(gLinear.at, 1, gLinear.size, gDump); fwrite(gVram.at, 1, gVram.size, gDump); fwrite(&gPica, 1, sizeof gPica, gDump); }
     if (gFrame >= gStop) {
         if (getenv("STACKS")) {} keepState(); if (gWave) fclose(gWave); fflush(stdout); _exit(0); }

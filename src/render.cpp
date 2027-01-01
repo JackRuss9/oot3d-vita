@@ -40,6 +40,11 @@ struct Touched { u32 at, end, when; }; static std::vector<Touched> gTouched;
 static void offTouched(u32 pa, u32 size);
 void renderTouched(u32 pa, u32 size) { gCost.notices++; gCost.noticed += size >> 10; gTouch++; offTouched(pa, size); if (gTouched.size() > 256) gTouched.erase(gTouched.begin(), gTouched.begin() + 128), gTouched[0] = {0, ~0u, gTouch}; if (!gTouched.empty() && gTouched.back().at <= pa && gTouched.back().end >= pa + size) { gTouched.back().when = gTouch; return; } gTouched.push_back({pa, pa + size, gTouch}); }
 static bool touchedSince(u32 at, u32 size, u32 when) { for (size_t i = gTouched.size(); i-- && gTouched[i].when > when;) if (gTouched[i].at < at + size && at < gTouched[i].end) return true; return false; }
+u32 renderSum(const void* p, u32 size) {
+    const u32* w = (const u32*)((uintptr_t)p & ~(uintptr_t)3); const u32 n = size >> 2; u32 a = size, b = 1, c = 2, d = 3; if (n < 4) { for (u32 i = 0; i < n; i++) a = (a << 5 | a >> 27) ^ w[i]; return a; }
+    const u32 step = size <= 16384 ? 4 : (size / 16384 + 1) * 4; for (u32 i = 0; i + 4 <= n; i += step) { a = (a << 5 | a >> 27) + w[i]; b = (b << 7 | b >> 25) + w[i + 1]; c = (c << 9 | c >> 23) + w[i + 2]; d = (d << 11 | d >> 21) + w[i + 3]; }
+    b += w[n - 1] + w[n - 2] * 3 + w[n - 3] * 5; return a ^ (b << 3 | b >> 29) ^ (c << 13 | c >> 19) ^ (d << 21 | d >> 11);
+}
 bool renderStill(u32 pa, u32 size, u32& when) { const bool s = when && (when == gTouch || !touchedSince(pa, size, when)); when = gTouch; return s; }
 static const u8 kBits[16] = {32, 24, 16, 16, 16, 16, 16, 8, 8, 8, 4, 4, 4, 8, 0, 0};
 static inline u32 rgba(u32 r, u32 g, u32 b, u32 a) { return r | g << 8 | b << 16 | a << 24; }
@@ -228,8 +233,8 @@ void rDraw(bool indexed, const float* loose, u32 looseN) {
     if (indexed) {
         d.indices = physical(base + (r[0x227] & 0x0FFFFFFF)); d.wide = r[0x227] >> 31; if (!d.indices) return; lo = ~0u;
         // the largest: what was found stays while the program draws it each frame and does not write there
-        struct Span { u32 when, frame, hi; }; static std::unordered_map<u64, Span> spans; d.indicesPa = base + (r[0x227] & 0x0FFFFFFF); if (spans.size() > 8000) spans.clear(); Span& sp = spans[(u64)d.indicesPa << 32 | d.count << 1 | d.wide];
-        const bool still = renderStill(d.indicesPa, d.count << d.wide, sp.when) && sp.frame + 2 >= gFrame; sp.frame = gFrame; if (still) hi = sp.hi;
+        struct Span { u32 when, frame, hi, sum; }; static std::unordered_map<u64, Span> spans; d.indicesPa = base + (r[0x227] & 0x0FFFFFFF); if (spans.size() > 8000) spans.clear(); Span& sp = spans[(u64)d.indicesPa << 32 | d.count << 1 | d.wide];
+        bool still = renderStill(d.indicesPa, d.count << d.wide, sp.when) && sp.frame + 2 >= gFrame; if (GAME_UNNOTICED) { const u32 sum = renderSum(d.indices, d.count << d.wide); still = still && sum == sp.sum; sp.sum = sum; } sp.frame = gFrame; if (still) hi = sp.hi;
         else { if (d.wide) { const u16* x = (const u16*)d.indices; for (u32 i = 0; i < d.count; i++) if (x[i] > hi) hi = x[i]; } else { const u8* x = (const u8*)d.indices; for (u32 i = 0; i < d.count; i++) if (x[i] > hi) hi = x[i]; } sp.hi = hi; }
         lo = 0; // (the indices stay as they are)
     } else { lo = loose ? 0 : r[0x22A]; hi = lo + d.count - 1; }

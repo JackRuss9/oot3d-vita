@@ -10,11 +10,11 @@ if(NOT DEFINED ROOM)
   set(ROOM 0x300)
 endif()
 add_compile_definitions(ROOM=${ROOM} GAME="oot3d" MINIZ_NO_INFLATE_APIS MINIZ_NO_ARCHIVE_APIS MINIZ_NO_STDIO MINIZ_NO_TIME)
-add_executable(ctr src/kernel.cpp src/memory.cpp src/program.cpp src/mod.cpp src/services.cpp src/start.S src/pica.cpp src/render.cpp src/shader.cpp src/text.cpp src/dsp.cpp vita/gxm.cpp vita/audio.cpp vita/menu.cpp vita/main.cpp vita/debugScreen.c vita/moment.cpp vita/miniz/miniz.c vita/miniz/miniz_tdef.c)
+add_executable(ctr src/kernel.cpp src/memory.cpp src/program.cpp src/mod.cpp src/services.cpp src/start.S src/pica.cpp src/render.cpp src/shader.cpp src/text.cpp src/cheats.cpp src/dsp.cpp vita/gxm.cpp vita/audio.cpp vita/menu.cpp vita/main.cpp vita/debugScreen.c vita/moment.cpp vita/miniz/miniz.c vita/miniz/miniz_tdef.c)
 target_compile_options(ctr PRIVATE ${F})
 target_link_libraries(ctr -Wl,--start-group vitashark SceShaccCgExt SceShaccCg_stub_weak taihen_stub SceGxm_stub SceTouch_stub SceMotion_stub SceAudio_stub SceAppUtil_stub SceKernelModulemgr_stub -Wl,--end-group SceDisplay_stub SceCommonDialog_stub SceCtrl_stub ScePower_stub SceSysmem_stub SceKernelThreadMgr_stub SceProcessmgr_stub SceIofilemgr_stub SceLibKernel_stub m)
 set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
 vita_create_self(ctr.self ctr UNSAFE)
-vita_create_vpk(ctr.vpk OOTD00EUR ctr.self VERSION 00.12 NAME "Ocarina of Time 3D"
+vita_create_vpk(ctr.vpk OOTD00EUR ctr.self VERSION 00.13 NAME "Ocarina of Time 3D"
   FILE shaders.txt shaders.txt FILE font/font.bin font.bin FILE font/LICENSE.txt font_license.txt FILE livearea/icon0.png sce_sys/icon0.png FILE livearea/pic0.png sce_sys/pic0.png FILE livearea/bg.png sce_sys/livearea/contents/bg.png
   FILE livearea/startup.png sce_sys/livearea/contents/startup.png FILE livearea/template.xml sce_sys/livearea/contents/template.xml)

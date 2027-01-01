@@ -309,7 +309,7 @@ static void prepare() {
 }
 
 // ---- draws
-struct Kept { u8* vb; u16* ix; u32 n, size, frame, seen, changes, when[9]; }; static std::unordered_map<u64, Kept> gKept;
+struct Kept { u8* vb; u16* ix; u32 n, size, frame, seen, changes, when[9], sum; }; static std::unordered_map<u64, Kept> gKept;
 static void keptDrop(Kept& k) { gKeptGone.push_back({k.ix, gFrameNo}); gKeptBytes -= k.size; k.vb = nullptr; k.ix = nullptr; }
 static void keptOld() { // (once each frame)
     size_t n = 0; for (auto& g : gKeptGone) if (g.frame + 3 < gFrameNo) sceClibMspaceFree(gKeptAll, g.p); else gKeptGone[n++] = g; gKeptGone.resize(n); if (gFrameNo % 64) return;
@@ -380,6 +380,7 @@ void devDraw(const Draw& d) {
     Kept* kept = nullptr; if (!d.own && gKeptAll && menuKeep()) {
         u64 key = mix(vk, d.indicesPa); key = mix(key, d.count << 2 | d.wide << 1 | (d.indices != nullptr)); for (int i = 0; i < d.streams; i++) key = mix(mix(key, d.stream[i].pa), d.stream[i].size); for (int i = 0; i < d.attributes; i++) key = mix(key, d.attribute[i].stream << 16 | d.attribute[i].offset);
         kept = &gKept[key]; bool still = kept->frame + 2 >= gFrameNo; if (d.indices && !renderStill(d.indicesPa, d.count << d.wide, kept->when[8])) still = false; for (int i = 0; i < d.streams; i++) if (!renderStill(d.stream[i].pa, d.stream[i].size, kept->when[i < 8 ? i : 7])) still = false; if (d.streams > 8) still = false;
+        if (GAME_UNNOTICED) { u32 sum = d.indices ? renderSum(d.indices, d.count << d.wide) : 0; for (int i = 0; i < d.streams; i++) sum = sum * 31 + renderSum(d.stream[i].at, d.stream[i].size); if (still && sum != kept->sum) { still = false; gGpu.unnoticed++; } kept->sum = sum; }
         kept->frame = gFrameNo; if (!still) { if (kept->vb) keptDrop(*kept); if (kept->seen) kept->changes++; kept->seen = 1; } else kept->seen++;
     }
     u8* mv = nullptr; const bool stays = kept && kept->vb; if (stays) { ix = kept->ix; vb = kept->vb; n = kept->n; gGpu.kept++; }

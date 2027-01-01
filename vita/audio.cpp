@@ -38,5 +38,5 @@ static int out(SceSize, void*) {
 void hostDspFrame() {} // (the time is that of the thread above)
 void audioInit() {
     gRoom = sceKernelCreateSema("sound room", 0, 0, 1, nullptr); SceUID a = sceKernelCreateThread("sound chip", chip, 0x10000100 - 20, 128 << 10, 0, SCE_KERNEL_CPU_MASK_USER_2, nullptr), b = sceKernelCreateThread("sound out", out, 0x10000100 - 30, 64 << 10, 0, SCE_KERNEL_CPU_MASK_USER_2, nullptr);
-    sceKernelStartThread(a, 0, nullptr); sceKernelStartThread(b, 0, nullptr);
+    if (gRoom < 0 || a < 0 || b < 0) say("sound: its threads are not there: %08x %08x %08x\n", gRoom, a, b); sceKernelStartThread(a, 0, nullptr); sceKernelStartThread(b, 0, nullptr);
 }

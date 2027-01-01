@@ -107,3 +107,5 @@ ADPCM, filters, mixing, delay) is written again and runs on another core.
 - The letters are drawn again from a free font (`src/text.cpp`), as in Majora's Mask 3D: both games keep them in the same way.
 - This game fills no memory to clear its upper screen: it draws over it. Where that screen is, for telling it from a texture that is drawn in, is
   learnt from where it is shown (`rShown`). The mod draws it somewhere else than the game's first fill, and all of it was taken for a texture.
+- With the mod there is little memory: the 35 MB for the captures' last second left 3 MB, the sound's thread could not begin, and the game waited for it for ever. `GAME_SMALLS` is 0 here.
+- The file menu writes its vertices with no notice, so what is kept of them is compared each time (`GAME_UNNOTICED`).

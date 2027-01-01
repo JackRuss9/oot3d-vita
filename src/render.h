@@ -50,6 +50,11 @@ void recipeSet(const Recipe& v, const Recipe& f); // (one that was kept is made 
 void renderFree(u32 age, u32 bytes);           // textures not used for so many frames, the oldest first, until so much is free
 void renderFrame();                            // a frame ends
 void renderTouched(u32 pa, u32 size);          // the program wrote there
+#include "game.h"
+#ifndef GAME_UNNOTICED
+#define GAME_UNNOTICED 0 // the program writes some of its vertices with no notice: what is kept of them is looked at each time
+#endif
+u32 renderSum(const void* p, u32 size); // of what is there: all of it when it is small (that is what moves), and a part of it when not
 bool renderStill(u32 pa, u32 size, u32& when);  // not since then (0: never looked); when becomes now
 // a device
 int devTexture(int old, int w, int h, int levels, const u32* const* rgba);

@@ -84,6 +84,7 @@ Then, in the game:
 | Rear touch or front touch, left and right half | with the mod: ZL and ZR. Without it, the front one touches the lower screen |
 | Moving the console | aims in first person (bow, slingshot, hookshot, looking around), as on the 3DS |
 | **D-pad right + Square** | Settings |
+| **D-pad left + Circle** | Cheats |
 
 ## Settings
 
@@ -109,6 +110,21 @@ Captures are in `ux0:data/oot3d/captures/`. The `.bin` files there have data of 
 game: do not publish them.
 
 Saved games are in `ux0:data/oot3d/saves/`.
+
+## Cheats
+
+Opened with **D-pad left + Circle**, all off at first, kept with the settings.
+
+| Cheat | What it does |
+| --- | --- |
+| Endless arrows, bombs, seeds... | also bombchus, sticks, nuts |
+| Endless hearts |  |
+| Endless magic |  |
+| Fly up | L and Circle together |
+| Giant's knife never breaks |  |
+| Rupees, always full | as many as the wallet holds |
+| Small keys: always one | in each dungeon |
+| Time stands still | the day does not go on |
 
 ## What has been tested
 
@@ -141,6 +157,8 @@ cmake -S . -B build && make -C build     # build/ctr.vpk
 `code.bin` and copy of the mod. The tables hold positions only, not data.
 
 ## Credits
+
+[OoT3D_Randomizer](https://github.com/gamestabled/OoT3D_Randomizer) (MIT) for where the game keeps what the cheats change.
 
 - Nintendo and Grezzo: the game.
 - [Azahar](https://github.com/azahar-emu/azahar) and Citra, and
